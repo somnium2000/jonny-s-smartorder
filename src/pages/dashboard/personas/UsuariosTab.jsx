@@ -1,5 +1,5 @@
 ﻿
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { personaService } from '../../../services/personasService';
 import EntityTable from '../../../components/ui/EntityTable';
 import HeaderModulo from './components/common/HeaderModulo';
@@ -248,6 +248,7 @@ export default function UsuariosTab({ openToast }) {
   }, []);
 
   const mountedRef = useRef(false);
+  const activePasswordResetRef = useRef(null);
   const panelRef = useRef(null);
   const imageInputRef = useRef(null);
 
@@ -291,6 +292,10 @@ export default function UsuariosTab({ openToast }) {
     if (imageInputRef.current) imageInputRef.current.value = '';
   }, []);
 
+  useLayoutEffect(() => () => {
+    activePasswordResetRef.current = null;
+  }, []);
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -332,6 +337,17 @@ export default function UsuariosTab({ openToast }) {
     setCreateCredentialsResult(null);
     clearImagePicker();
   }, [clearImagePicker]);
+
+  const invalidatePasswordReset = () => {
+    activePasswordResetRef.current = null;
+    setResetPasswordLoading(false);
+    setResetCredentialsResult(null);
+  };
+
+  const closeUserDrawer = () => {
+    invalidatePasswordReset();
+    setShowModal(false);
+  };
 
   const validateCreate = useCallback(() => {
     const currentErrors = {};
@@ -553,7 +569,7 @@ export default function UsuariosTab({ openToast }) {
           safeToast('INFO', 'No hay cambios para guardar', 'info');
         }
 
-        setShowModal(false);
+        closeUserDrawer();
         resetFormState();
         await cargarUsuarios();
       }
@@ -582,12 +598,17 @@ export default function UsuariosTab({ openToast }) {
 
   const resetearPasswordTemporal = useCallback(async () => {
     if (!canResetPassword) return;
-    if (!editId || drawerMode !== 'edit' || resetPasswordLoading || actionLoading) return;
+    if (!showModal || !editId || drawerMode !== 'edit' || activePasswordResetRef.current || actionLoading) return;
+
+    const request = Symbol();
+    activePasswordResetRef.current = request;
     setResetPasswordLoading(true);
     setResetCredentialsResult(null);
 
     try {
       const response = await personaService.resetPasswordUsuarioV2(editId);
+      if (activePasswordResetRef.current !== request) return;
+
       const emailNotification = response?.email_notification;
       const emailSent = Boolean(emailNotification?.sent);
       const destinationEmail = normalizeText(emailNotification?.to);
@@ -609,21 +630,26 @@ export default function UsuariosTab({ openToast }) {
         }
       }
     } catch (error) {
-      safeToast('ERROR', error?.message || 'No se pudo resetear la contraseña temporal', 'danger');
+      if (activePasswordResetRef.current === request) {
+        safeToast('ERROR', error?.message || 'No se pudo resetear la contraseña temporal', 'danger');
+      }
     } finally {
-      if (mountedRef.current) setResetPasswordLoading(false);
+      if (activePasswordResetRef.current === request) {
+        activePasswordResetRef.current = null;
+        setResetPasswordLoading(false);
+      }
     }
-  }, [canResetPassword, editId, drawerMode, resetPasswordLoading, actionLoading, safeToast]);
+  }, [canResetPassword, showModal, editId, drawerMode, actionLoading, safeToast]);
 
   const iniciarEdicion = (usuario) => {
     if (!canEditUsuario) return;
+    invalidatePasswordReset();
     void ensureModalCatalogs();
     setFiltersOpen(false);
     setDetailUsuario(null);
     setEditId(usuario?.id_usuario ?? null);
     setErrors({});
     setCreateCredentialsResult(null);
-    setResetCredentialsResult(null);
     setShowModal(true);
   };
 
@@ -635,6 +661,7 @@ export default function UsuariosTab({ openToast }) {
   const openCreate = () => {
     if (!canCreateUsuario) return;
     if (actionLoading || deletingId) return;
+    invalidatePasswordReset();
     void ensureModalCatalogs();
     setFiltersOpen(false);
     setDetailUsuario(null);
@@ -666,7 +693,7 @@ export default function UsuariosTab({ openToast }) {
     try {
       await personaService.updateUsuarioV2(id, { estado: shouldActivate ? true : false });
       if (String(editId) === String(id)) {
-        setShowModal(false);
+        closeUserDrawer();
         resetFormState();
       }
       if (String(detailUsuario?.id_usuario) === String(id)) setDetailUsuario(null);
@@ -730,7 +757,7 @@ export default function UsuariosTab({ openToast }) {
 
   const openFiltersDrawer = () => {
     if (actionLoading) return;
-    setShowModal(false);
+    closeUserDrawer();
     setDetailUsuario(null);
     setFiltersDraft({ estadoFiltro, sortBy });
     setFiltersOpen(true);
@@ -750,7 +777,7 @@ export default function UsuariosTab({ openToast }) {
 
   const closeAnyDrawer = () => {
     if (actionLoading) return;
-    setShowModal(false);
+    closeUserDrawer();
     setFiltersOpen(false);
   };
 
@@ -951,7 +978,7 @@ export default function UsuariosTab({ openToast }) {
         }}
         onSubmit={guardar}
         onResetPassword={resetearPasswordTemporal}
-        onClose={() => { setShowModal(false); setResetCredentialsResult(null); resetFormState(); }}
+        onClose={() => { closeUserDrawer(); resetFormState(); }}
         createCredentialsResult={createCredentialsResult}
         actionLoading={actionLoading}
         resetPasswordLoading={resetPasswordLoading}
@@ -1062,7 +1089,7 @@ export default function UsuariosTab({ openToast }) {
         </div>
       )}
 
-      {resetCredentialsResult && canResetPassword && (
+      {showModal && resetCredentialsResult && canResetPassword && (
         <div
           className="inv-pro-confirm-backdrop"
           role="dialog"
