@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import CartSheet from '../components/catalog/CartSheet';
 import AuthRequiredModal from '../components/feedback/AuthRequiredModal';
@@ -16,6 +16,8 @@ import { useAuth } from '../../../hooks/useAuth';
 import { useBranches } from '../hooks/useBranches';
 import { useCatalogProducts } from '../hooks/useCatalogProducts';
 import { usePublicMenuCart } from '../hooks/usePublicMenuCart';
+import { isRegisteredPublicOrder, usePublicOrderRecovery } from '../hooks/usePublicOrderRecovery';
+import { reconcileCartItems } from '../utils/publicMenuCartItems';
 import { usePublicMenuFlow } from '../hooks/usePublicMenuFlow';
 import { getPublicMenuPathByStep } from '../routes/flowSteps';
 import {
@@ -392,58 +394,6 @@ const buildCatalogHeroSlides = ({
   });
 };
 
-const buildOrderPayloadFingerprint = (payload) => {
-  const items = Array.isArray(payload?.items) ? payload.items : [];
-  const normalizedItems = items
-    .map((item) => ({
-      id_detalle_menu: Number(item?.id_detalle_menu || 0),
-      cantidad: Number(item?.cantidad || 0),
-      extras: (Array.isArray(item?.extras) ? item.extras : [])
-        .map((entry) => String(entry?.id_extra || '').trim())
-        .filter(Boolean)
-        .sort(),
-      salsas_por_unidad: (Array.isArray(item?.salsas_por_unidad) ? item.salsas_por_unidad : [])
-        .map((entry) => ({
-          id_salsa: Number(entry?.id_salsa || 0),
-          cantidad: Number(entry?.cantidad || 0)
-        }))
-        .sort((left, right) => left.id_salsa - right.id_salsa),
-      nota: String(item?.nota || '').trim()
-    }))
-    .sort((left, right) => left.id_detalle_menu - right.id_detalle_menu);
-
-  return JSON.stringify({
-    id_sucursal: Number(payload?.id_sucursal || 0),
-    tipo_pedido: String(payload?.tipo_pedido || ''),
-    contacto: {
-      nombre: String(payload?.contacto?.nombre || '').trim().toLowerCase(),
-      telefono: String(payload?.contacto?.telefono || '').trim(),
-      correo: String(payload?.contacto?.correo || '').trim().toLowerCase()
-    },
-    entrega: {
-      direccion: String(payload?.entrega?.direccion || '').trim().toLowerCase(),
-      referencia: String(payload?.entrega?.referencia || '').trim().toLowerCase()
-    },
-    pago: {
-      metodo: String(payload?.pago?.metodo || '').trim().toLowerCase(),
-      comprobante_transferencia: String(payload?.pago?.comprobante_transferencia || '').trim().toLowerCase()
-    },
-    servicio: {
-      mesa: String(payload?.servicio?.mesa || '').trim()
-    },
-    items: normalizedItems
-  });
-};
-
-const generateOrderIdempotencyKey = () => {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `pm-${crypto.randomUUID()}`;
-  }
-
-  const random = Math.random().toString(36).slice(2, 12);
-  return `pm-${Date.now().toString(36)}-${random}`;
-};
-
 const formatWhatsAppNumber = (value) => {
   const clean = String(value || '').replace(/[^\d+]/g, '').trim();
   return clean || '';
@@ -461,14 +411,16 @@ const CatalogScreen = () => {
   const navigate = useNavigate();
   const outletContext = useOutletContext() || {};
   const { user, logout, loading: authLoading } = useAuth();
-  const { state, actions } = usePublicMenuFlow();
+  const { state, actions, isPreviewAdmin, canTrackOrders } = usePublicMenuFlow();
   const branchId = state.selectedBranch?.id;
   const orderType = state.orderType;
+  const { pending, blocked: orderTrackingBlocked } = state.orderJournal;
   const theme = outletContext.theme || 'dark';
   const onToggleTheme = outletContext.onToggleTheme;
 
   const {
     products,
+    liveCatalog,
     availableProducts,
     filteredProducts,
     categories,
@@ -481,7 +433,7 @@ const CatalogScreen = () => {
     setSearchTerm,
     setSelectedCategory,
     reloadCatalog
-  } = useCatalogProducts({ branchId, orderType });
+  } = useCatalogProducts({ branchId, orderType, isPreviewAdmin });
   const {
     branches,
     loading: branchesLoading,
@@ -532,6 +484,7 @@ const CatalogScreen = () => {
   );
   const [orderSuccess, setOrderSuccess] = useState({ open: false, order: null });
   const [confirmingOrder, setConfirmingOrder] = useState(false);
+  const [closeAttemptConfirmation, setCloseAttemptConfirmation] = useState(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailItem, setDetailItem] = useState(null);
   const [heroIndex, setHeroIndex] = useState(0);
@@ -549,9 +502,7 @@ const CatalogScreen = () => {
   const confirmLockRef = useRef(false);
   const confirmOriginRef = useRef('');
   const authRedirectRef = useRef(false);
-  const idempotencyRef = useRef({ fingerprint: '', key: '' });
   const previousTotalItemsRef = useRef(0);
-  const previousUserIdRef = useRef(Number(user?.id_usuario || 0) || null);
   const catalogAnchorRef = useRef(null);
   const prefersReducedMotion = usePrefersReducedMotion();
   const playOrderSuccessSound = useOrderSuccessSound();
@@ -578,6 +529,47 @@ const CatalogScreen = () => {
   } = usePublicMenuCart({
     branch: state.selectedBranch
   });
+
+  const showRegisteredOrder = useCallback((order, attempt, recovered) => {
+    setCartOpen(false);
+    setOrderContactContextOpen(false);
+    setClosedHoursConfirmOpen(false);
+    playOrderSuccessSound();
+    setOrderSuccess({ open: true, order, attempt, recovered });
+  }, [playOrderSuccessSound]);
+
+  const onRecovered = useCallback((order, attempt) => {
+    showRegisteredOrder(order, attempt, true);
+  }, [showRegisteredOrder]);
+
+  const { checkPendingOrder, closePendingOrder, checking: checkingOrder, message: recoveryMessage } =
+    usePublicOrderRecovery({
+      actions, customerId: Number(user?.id_cliente), pending, submitting: confirmingOrder, onRecovered
+    });
+  const canManagePendingOrder = Boolean(pending && !checkingOrder && !confirmingOrder);
+  const showCloseAttemptConfirmation = Boolean(closeAttemptConfirmation && closeAttemptConfirmation.key === pending?.key);
+  const openCloseAttemptConfirmation = () => {
+    setCartOpen(false);
+    setCloseAttemptConfirmation(pending);
+  };
+
+  const reconcileWithCatalog = useCallback((catalog, expected) => {
+    if (!catalog || Number(expected.selectedBranch?.id) !== catalog.branchId ||
+        expected.orderType !== catalog.orderType || expected.orderJournal.pending) return null;
+    const result = reconcileCartItems(expected.cartItems, catalog.items);
+    if (result.items !== expected.cartItems) {
+      actions.updateCart(expected.cartRevision, (items) => items === expected.cartItems ? result.items : items);
+    }
+    if (result.messages.length) {
+      actions.pushToast({ type: 'info', durationMs: 7000, message: result.messages.join(' ') });
+    }
+    return result;
+  }, [actions]);
+
+  useEffect(() => {
+    if (confirmingOrder) return;
+    reconcileWithCatalog(liveCatalog, actions.getState());
+  }, [actions, confirmingOrder, liveCatalog, reconcileWithCatalog]);
 
   useEffect(() => {
     if (!shouldPromptEntrySetup || entrySetupDismissed) return;
@@ -606,22 +598,6 @@ const CatalogScreen = () => {
       actions.selectBranch(liveSelectedBranch);
     }
   }, [actions, liveSelectedBranch, state.selectedBranch]);
-
-  useEffect(() => {
-    const previousUserId = previousUserIdRef.current;
-    const currentUserId = Number(user?.id_usuario || 0) || null;
-
-    if (previousUserId && !currentUserId) {
-      setCartOpen(false);
-      clearCart();
-      setDetailOpen(false);
-      setDetailItem(null);
-      setOrderSuccess({ open: false, order: null });
-      idempotencyRef.current = { fingerprint: '', key: '' };
-    }
-
-    previousUserIdRef.current = currentUserId;
-  }, [clearCart, user]);
 
   useEffect(() => {
     if (pauseAutoContextBootstrap) return;
@@ -670,10 +646,19 @@ const CatalogScreen = () => {
   );
   const orderTypeLabel = getOrderTypeLabel(orderType);
   const greetingName = getGreetingName(user);
-  const selectedBranchOpen = liveSelectedBranch?.isOpen !== false;
+  const selectedBranchOpen = liveSelectedBranch?.isOpen === true;
+  const branchStatusKnown = typeof liveSelectedBranch?.isOpen === 'boolean';
   const branchScheduleText = liveSelectedBranch?.schedule || 'Horario no configurado';
   const branchClosedReason = liveSelectedBranch?.closedReason || `Disponible de ${branchScheduleText}`;
-  const orderDisabledReason = selectedBranchOpen ? '' : 'Sucursal cerrada';
+  const orderTrackingUnavailable = orderTrackingBlocked || Boolean(user && !canTrackOrders && !isPreviewAdmin);
+  const orderDisabledReason =
+    (isPreviewAdmin && 'Vista previa') ||
+    (pending && 'Pedido por verificar') ||
+    (orderTrackingUnavailable && 'Seguimiento no disponible') ||
+    (state.omittedNotes && 'Revisa las notas de cocina') ||
+    (!selectedBranchOpen && (branchStatusKnown ? 'Sucursal cerrada' : 'Verificando sucursal')) ||
+    '';
+  const orderDisabled = Boolean(orderDisabledReason);
   const transferInfoMessage = useMemo(() => {
     const account = normalizeOrderFormText(state.selectedBranch?.transferAccount || '', 120);
     const whatsapp = formatWhatsAppNumber(state.selectedBranch?.whatsapp || '');
@@ -808,7 +793,7 @@ const CatalogScreen = () => {
   }, [closedHoursDismissedByBranch]);
 
   useEffect(() => {
-    if (!liveBranchId) {
+    if (!liveBranchId || !branchStatusKnown || pending || orderSuccess.open) {
       setClosedHoursConfirmOpen(false);
       return;
     }
@@ -824,7 +809,7 @@ const CatalogScreen = () => {
     }
 
     setClosedHoursConfirmOpen(true);
-  }, [closedHoursDismissedByBranch, liveBranchId, liveBranchKey, selectedBranchOpen]);
+  }, [branchStatusKnown, closedHoursDismissedByBranch, liveBranchId, liveBranchKey, orderSuccess.open, pending, selectedBranchOpen]);
 
   useEffect(() => {
     if (heroTimerRef.current) {
@@ -940,7 +925,6 @@ const CatalogScreen = () => {
 
   const closeOrderSuccessModal = () => {
     setCartOpen(false);
-    clearCart();
     setOrderSuccess({ open: false, order: null });
   };
 
@@ -1041,10 +1025,11 @@ const CatalogScreen = () => {
   };
 
   const handleLogout = async () => {
-    await logout();
+    actions.resetFlow();
     setCartOpen(false);
-    clearCart();
     closeConfigSheet();
+    closeOrderContactContextModal();
+    await logout();
     navigate('/menu-publico');
   };
 
@@ -1062,7 +1047,16 @@ const CatalogScreen = () => {
     keepCartSheetVisible = false,
     skipContextPrompt = false
   } = {}) => {
-    if (confirmingOrder || confirmLockRef.current) return;
+    if (confirmingOrder || confirmLockRef.current || isPreviewAdmin) return;
+    const journal = actions.checkOrderJournal();
+    if (journal.pending) {
+      void checkPendingOrder();
+      return;
+    }
+    if (actions.getState().omittedNotes) {
+      setCartOpen(true);
+      return;
+    }
     if (authLoading) {
       actions.pushToast({
         type: 'info',
@@ -1081,8 +1075,16 @@ const CatalogScreen = () => {
       return;
     }
 
+    if (!canTrackOrders || journal.blocked) {
+      actions.pushToast({
+        type: 'error',
+        message: 'No se pudo asegurar el seguimiento del envío. Verifica tu sesión y vuelve al menú.'
+      });
+      return;
+    }
+
     if (!selectedBranchOpen) {
-      setClosedHoursConfirmOpen(true);
+      if (branchStatusKnown) setClosedHoursConfirmOpen(true);
       return;
     }
 
@@ -1096,17 +1098,6 @@ const CatalogScreen = () => {
       });
       navigate(getPublicMenuPathByStep(PUBLIC_MENU_STEPS.ORDER_TYPE));
       return;
-    }
-
-    if (orderType === 'pickup' && pickupPaymentMethod === 'transferencia') {
-      const whatsapp = formatWhatsAppNumber(state.selectedBranch?.whatsapp || '');
-      actions.pushToast({
-        type: 'info',
-        durationMs: 7000,
-        message: whatsapp
-          ? `Importante: envia tu comprobante de transferencia al WhatsApp ${whatsapp}. Ahora enviaremos tu pedido.`
-          : 'Importante: envia tu comprobante de transferencia al WhatsApp de la sucursal. Ahora enviaremos tu pedido.'
-      });
     }
 
     const effectiveContactDraft = buildOrderContactContextDraft();
@@ -1146,44 +1137,87 @@ const CatalogScreen = () => {
       return;
     }
 
-    const payload = {
-      ...buildOrderPayload(),
-      tipo_pedido: orderType,
-      contacto: orderContactValidation.data.contacto,
-      entrega: orderContactValidation.data.entrega,
-      pago: orderContactValidation.data.pago,
-      // Backend espera servicio en raiz del payload.
-      servicio: orderContactValidation.data.servicio
-    };
+    const expected = actions.getState();
+    if (!expected.cartItems.length || expected.cartItems !== cartItems ||
+        expected.cartRevision !== state.cartRevision || expected.pickupPaymentMethod !== state.pickupPaymentMethod) return;
 
-    if (!payload.id_sucursal || !payload.tipo_pedido || !Array.isArray(payload.items) || payload.items.length === 0) {
-      actions.pushToast({
-        type: 'error',
-        message: 'No se pudo preparar el pedido. Verifica sucursal, tipo de pedido y carrito.'
-      });
-      return;
-    }
-
-    // Reutiliza llave cuando el payload es igual (reintentos), y regenera al cambiar carrito/contexto.
-    const payloadFingerprint = buildOrderPayloadFingerprint(payload);
-    if (idempotencyRef.current.fingerprint !== payloadFingerprint) {
-      idempotencyRef.current = {
-        fingerprint: payloadFingerprint,
-        key: generateOrderIdempotencyKey()
-      };
-    }
-    payload.idempotency_key = idempotencyRef.current.key;
-
+    let reservedAttempt = null;
+    let sentAttempt = null;
     try {
       confirmOriginRef.current = keepCartSheetVisible ? 'cart-sheet' : 'summary';
-      setConfirmingOrder(true);
       confirmLockRef.current = true;
-      const created = await publicMenuBootstrapService.createOrder(payload);
+      setConfirmingOrder(true);
 
-      idempotencyRef.current = { fingerprint: '', key: '' };
-      playOrderSuccessSound();
-      setOrderSuccess({ open: true, order: created });
+      const catalog = await reloadCatalog();
+      if (!actions.isActive()) return;
+      const current = actions.getState();
+      if (!catalog) {
+        actions.pushToast({ type: 'error', message: 'No pudimos verificar el menú. Intenta nuevamente.' });
+        return;
+      }
+      if (current.cartRevision !== expected.cartRevision || current.cartItems !== expected.cartItems ||
+          current.pickupPaymentMethod !== expected.pickupPaymentMethod ||
+          current.orderJournal.rejectedAttempts !== expected.orderJournal.rejectedAttempts) {
+        actions.pushToast({ type: 'info', message: 'El carrito cambió. Revísalo antes de confirmar.' });
+        return;
+      }
+      const result = reconcileWithCatalog(catalog, current);
+      if (!result || result.messages.length || !result.items.length) return;
+
+      const ready = actions.getState();
+      const reservation = await actions.reserveOrder(ready);
+      if (reservation.status === 'reserved') reservedAttempt = reservation.attempt;
+      if (!actions.isActive()) return;
+      if (reservation.status === 'pending') return;
+      if (reservation.status === 'review-notes') {
+        setCartOpen(true);
+        return;
+      }
+      if (reservation.status !== 'reserved') {
+        actions.pushToast({
+          type: 'error',
+          message: reservation.status === 'changed'
+            ? 'El carrito cambió. Revísalo antes de confirmar.'
+            : 'No pudimos guardar el seguimiento del envío. Tu pedido sigue en el carrito.'
+        });
+        return;
+      }
+
+      const { attempt } = reservation;
+      const payload = {
+        ...buildOrderPayload(result.items),
+        tipo_pedido: orderType,
+        contacto: orderContactValidation.data.contacto,
+        entrega: orderContactValidation.data.entrega,
+        pago: orderContactValidation.data.pago,
+        servicio: orderContactValidation.data.servicio,
+        idempotency_key: attempt.key
+      };
+      if (orderType === 'pickup' && pickupPaymentMethod === 'transferencia') {
+        const whatsapp = formatWhatsAppNumber(state.selectedBranch?.whatsapp || '');
+        actions.pushToast({
+          type: 'info',
+          durationMs: 7000,
+          message: whatsapp
+            ? `Envía tu comprobante de transferencia al WhatsApp ${whatsapp}.`
+            : 'Envía tu comprobante de transferencia al WhatsApp de la sucursal.'
+        });
+      }
+
+      if (!actions.beginOrderDispatch(attempt)) return;
+      sentAttempt = attempt;
+      const created = await publicMenuBootstrapService.createOrder(payload);
+      if (isRegisteredPublicOrder(created) &&
+          Number(created.id_sucursal) === attempt.branchId &&
+          Number(created.id_cliente) === Number(user.id_cliente) &&
+          created.idempotency?.key === attempt.key &&
+          await actions.completeOrder(attempt) &&
+          actions.isActive()) {
+        showRegisteredOrder(created, attempt, false);
+      }
     } catch (e) {
+      const rejected = sentAttempt && await actions.releaseRejectedOrder(sentAttempt, e);
+      if (!actions.isActive()) return;
       if (isPublicMenuAuthError(e)) {
         if (!authRedirectRef.current) {
           authRedirectRef.current = true;
@@ -1199,11 +1233,22 @@ const CatalogScreen = () => {
         return;
       }
 
+      if (rejected) {
+        actions.pushToast({
+          type: 'error',
+          message: 'El servidor rechazó el envío. ' + toPublicMenuUiErrorMessage(e, 'Revisa tu carrito antes de volver a confirmar.')
+        });
+        return;
+      }
+
       actions.pushToast({
         type: 'error',
-        message: toPublicMenuUiErrorMessage(e, 'No se pudo enviar el pedido. Intenta nuevamente.')
+        message: actions.getState().orderJournal.pending
+          ? 'No pudimos confirmar el envío. Estamos verificando el pedido con la misma llave.'
+          : toPublicMenuUiErrorMessage(e, 'No se pudo preparar el pedido.')
       });
     } finally {
+      if (reservedAttempt && !sentAttempt) await actions.releaseUndispatchedOrder(reservedAttempt);
       confirmOriginRef.current = '';
       setConfirmingOrder(false);
       confirmLockRef.current = false;
@@ -1246,10 +1291,6 @@ const CatalogScreen = () => {
   // Permite corregir sucursal desde catalogo sin mezclar carrito entre sedes.
   const handleChangeBranch = () => {
     closeConfigSheet();
-    clearCart();
-    idempotencyRef.current = { fingerprint: '', key: '' };
-    actions.selectMenu(null);
-    actions.selectOrderType(null);
     actions.selectBranch(null);
     navigate(getPublicMenuPathByStep(PUBLIC_MENU_STEPS.BRANCH));
   };
@@ -1264,9 +1305,6 @@ const CatalogScreen = () => {
     }
 
     closeConfigSheet();
-    clearCart();
-    idempotencyRef.current = { fingerprint: '', key: '' };
-    actions.selectMenu(null);
     actions.selectBranch(branch);
     if (orderType) actions.selectOrderType(orderType);
     if (orderType === 'pickup' && state.pickupPaymentMethod) {
@@ -1281,7 +1319,6 @@ const CatalogScreen = () => {
     if (!normalized || normalized === orderType) return;
 
     closeConfigSheet();
-    idempotencyRef.current = { fingerprint: '', key: '' };
     actions.selectOrderType(normalized);
     if (normalized === 'pickup' && !state.pickupPaymentMethod) {
       actions.setPickupPaymentMethod('caja');
@@ -1289,7 +1326,7 @@ const CatalogScreen = () => {
     setSelectedCategory('all');
   };
 
-  if (error) {
+  if (error && !pending && !orderTrackingUnavailable && !orderSuccess.open) {
     return (
       <StateBlock
         variant="error"
@@ -1301,7 +1338,7 @@ const CatalogScreen = () => {
     );
   }
 
-  if (!loading && branchId && !products.length) {
+  if (!loading && branchId && !products.length && !pending && !orderTrackingUnavailable && !orderSuccess.open) {
     return (
       <StateBlock
         variant="empty"
@@ -1356,7 +1393,36 @@ const CatalogScreen = () => {
 
       {showJonnyExperience ? <JonnyExperienceSection contactPhones={landingContactPhones} /> : null}
 
-      {!selectedBranchOpen ? (
+      {pending || orderTrackingUnavailable ? (
+        <StateBlock
+          variant="warning"
+          title={pending ? 'Pedido por verificar' : 'Seguimiento del pedido no disponible'}
+          description={pending
+            ? (recoveryMessage || 'Estamos confirmando si el restaurante recibió tu pedido.')
+            : orderTrackingBlocked
+              ? 'No pudimos validar el seguimiento de tu último envío.'
+              : 'El navegador debe permitir guardar y reservar el envío para confirmar un pedido.'}
+          actionLabel={canManagePendingOrder ? 'Consultar pedido' : undefined}
+          onAction={checkPendingOrder}
+          secondaryAction={canManagePendingOrder && !cartOpen ? (
+            <button type="button" className="btn btn-outline-dark btn-sm" onClick={openCloseAttemptConfirmation}>
+              Cerrar intento
+            </button>
+          ) : null}
+        />
+      ) : null}
+
+      {state.omittedNotes && !cartOpen && !pending ? (
+        <StateBlock
+          variant="warning"
+          title="Revisa las notas de tu carrito"
+          description="Al recargar se descartaron las notas de cocina. Puedes volver a ingresarlas configurando el producto."
+          actionLabel="Continuar sin las notas omitidas"
+          onAction={actions.acknowledgeOmittedNotes}
+        />
+      ) : null}
+
+      {branchStatusKnown && !selectedBranchOpen ? (
         <div className="pm-branch-hours-alert" role="status">
           <span className="pm-branch-hours-alert__icon" aria-hidden="true">
             <i className="bi bi-clock-history" />
@@ -1421,7 +1487,7 @@ const CatalogScreen = () => {
             total={total}
             branchName={state.selectedBranch?.displayName || state.selectedBranch?.name}
             confirmingOrder={confirmingOrder}
-            orderDisabled={!selectedBranchOpen}
+            orderDisabled={orderDisabled}
             orderDisabledReason={orderDisabledReason}
             onAdd={handleCardAdd}
             onIncrease={handleCardIncrease}
@@ -1451,8 +1517,10 @@ const CatalogScreen = () => {
         branchName={state.selectedBranch?.displayName || state.selectedBranch?.name}
         items={cartItems}
         total={total}
-        disabled={!selectedBranchOpen}
+        disabled={orderDisabled}
         disabledReason={orderDisabledReason}
+        onAcknowledgeOmittedNotes={state.omittedNotes && !pending ? actions.acknowledgeOmittedNotes : undefined}
+        onCloseOrderAttempt={canManagePendingOrder ? openCloseAttemptConfirmation : undefined}
         onClose={() => setCartOpen(false)}
         onIncrease={increaseItemByLine}
         onDecrease={decreaseItemByLine}
@@ -1754,7 +1822,7 @@ const CatalogScreen = () => {
       />
 
       <ConfirmModal
-        open={closedHoursConfirmOpen && !homeConfirmOpen}
+        open={closedHoursConfirmOpen && !homeConfirmOpen && !showCloseAttemptConfirmation}
         title="RESTAURANTE CERRADO"
         message={`En este momento no estamos recibiendo pedidos. ${branchClosedReason}. Puedes seguir viendo el menu.`}
         cancelLabel={null}
@@ -1763,11 +1831,26 @@ const CatalogScreen = () => {
         onConfirm={continueBrowsingClosedMenu}
       />
 
+      <ConfirmModal
+        open={showCloseAttemptConfirmation && !homeConfirmOpen}
+        title="¿Cerrar este intento?"
+        message="Si el restaurante ya registró el pedido, verás su número. Si el pedido no existe, el intento se cerrará definitivamente y podrás revisar tu carrito."
+        cancelLabel="Seguir verificando"
+        confirmLabel="Cerrar intento"
+        onCancel={() => setCloseAttemptConfirmation(null)}
+        onConfirm={() => {
+          setCloseAttemptConfirmation(null);
+          void closePendingOrder(closeAttemptConfirmation);
+        }}
+      />
+
       <OrderSuccessModal
         open={orderSuccess.open}
         order={orderSuccess.order}
-        branchName={state.selectedBranch?.displayName || state.selectedBranch?.name}
-        orderTypeLabel={orderTypeLabel}
+        recovered={orderSuccess.recovered}
+        branchName={branches.find((branch) => Number(branch.id) === orderSuccess.attempt?.branchId)?.displayName ||
+          (Number(branchId) === orderSuccess.attempt?.branchId ? state.selectedBranch?.name : '')}
+        orderTypeLabel={getOrderTypeLabel(orderSuccess.attempt?.orderType)}
         onClose={closeOrderSuccessModal}
       />
     </section>

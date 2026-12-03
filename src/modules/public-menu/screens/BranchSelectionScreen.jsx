@@ -7,15 +7,9 @@ import { publicMenuBootstrapService } from '../services/publicMenuBootstrapServi
 import { usePublicMenuFlow } from '../hooks/usePublicMenuFlow';
 import { getPublicMenuPathByStep } from '../routes/flowSteps';
 import {
-  PUBLIC_MENU_CART_STORAGE_KEY,
   PUBLIC_MENU_ORDER_TYPES,
   PUBLIC_MENU_STEPS
 } from '../types/publicMenuTypes';
-
-const clearPublicMenuCartStorage = () => {
-  if (typeof window === 'undefined') return;
-  window.localStorage.removeItem(PUBLIC_MENU_CART_STORAGE_KEY);
-};
 
 const getBranchSortNumber = (branch) => {
   const label = String(branch?.displayName || branch?.name || branch?.slug || '').trim();
@@ -223,15 +217,12 @@ const BranchSelectionScreen = () => {
         actions.selectOrderType(null);
         actions.selectMenu(null);
       }
-      clearPublicMenuCartStorage();
       return;
     }
 
     setQueryBranchError('');
     if (Number(state.selectedBranch?.id) !== Number(branchFromQuery.id)) {
       actions.selectBranch(branchFromQuery);
-      actions.selectOrderType(null);
-      clearPublicMenuCartStorage();
     }
 
     // En modo preview_admin forzamos entrada directa al menu para espejo en iframe.
@@ -289,15 +280,9 @@ const BranchSelectionScreen = () => {
   }, [actions, branches, error, loading, state.selectedBranch]);
 
   const handleSelectBranch = (branch) => {
-    const isBranchChange = Number(state.selectedBranch?.id) !== Number(branch?.id);
     setQueryBranchError('');
     setIgnoreQueryPrefill(true);
     actions.selectBranch(branch);
-    if (isBranchChange) {
-      actions.selectOrderType(null);
-      actions.selectMenu(null);
-      clearPublicMenuCartStorage();
-    }
     navigate(getPublicMenuPathByStep(PUBLIC_MENU_STEPS.ORDER_TYPE));
   };
 

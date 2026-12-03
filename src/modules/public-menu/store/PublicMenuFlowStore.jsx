@@ -1,76 +1,62 @@
-import { createContext, useContext, useEffect, useMemo, useReducer } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router-dom';
-import { PUBLIC_MENU_ACTIONS, publicMenuFlowReducer } from './publicMenuFlowReducer';
-import { createPublicMenuInitialState, toPublicMenuSnapshot } from './publicMenuInitialState';
-import {
-  clearPublicMenuSnapshot,
-  loadPublicMenuSnapshot,
-  savePublicMenuSnapshot
-} from '../utils/publicMenuStorage';
+import { useAuth } from '../../../hooks/useAuth';
+import StateBlock from '../components/feedback/StateBlock';
+import { GUEST_IDENTITY, ISOLATED_IDENTITY, resolvePublicMenuIdentity } from '../utils/publicMenuStorage';
+import { createPublicMenuFlowSession } from './publicMenuFlowSession';
+import { PublicMenuFlowContext } from './publicMenuFlowContext';
 
-const PublicMenuFlowContext = createContext(null);
-
-// Provider isolated for this module so no other module depends on this state.
-export const PublicMenuFlowProvider = ({ children }) => {
-  const location = useLocation();
-  const isPreviewAdmin = useMemo(() => {
-    const params = new URLSearchParams(location.search);
-    return String(params.get('preview_admin') || '').trim() === '1';
-  }, [location.search]);
-
-  const [state, dispatch] = useReducer(publicMenuFlowReducer, { isPreviewAdmin }, ({ isPreviewAdmin: isPreview }) => {
-    const base = createPublicMenuInitialState();
-    if (isPreview) return base;
-    const snapshot = loadPublicMenuSnapshot();
-
-    if (!snapshot) return base;
-    return publicMenuFlowReducer(base, {
-      type: PUBLIC_MENU_ACTIONS.HYDRATE,
-      payload: snapshot
-    });
-  });
-
-  useEffect(() => {
-    // En iframe de admin evitamos mutar el snapshot global del cliente.
-    if (isPreviewAdmin) return;
-    savePublicMenuSnapshot(toPublicMenuSnapshot(state));
-  }, [isPreviewAdmin, state]);
-
-  const actions = useMemo(
-    () => ({
-      selectBranch: (branch) => dispatch({ type: PUBLIC_MENU_ACTIONS.SELECT_BRANCH, payload: branch }),
-      selectOrderType: (orderType) =>
-        dispatch({ type: PUBLIC_MENU_ACTIONS.SELECT_ORDER_TYPE, payload: orderType }),
-      setDineInTable: (table) =>
-        dispatch({ type: PUBLIC_MENU_ACTIONS.SET_DINE_IN_TABLE, payload: table }),
-      setPickupPaymentMethod: (method) =>
-        dispatch({ type: PUBLIC_MENU_ACTIONS.SET_PICKUP_PAYMENT_METHOD, payload: method }),
-      selectMenu: (menu) => dispatch({ type: PUBLIC_MENU_ACTIONS.SELECT_MENU, payload: menu }),
-      resetFlow: () => {
-        clearPublicMenuSnapshot();
-        dispatch({ type: PUBLIC_MENU_ACTIONS.RESET_FLOW });
-      },
-      pushToast: (toast) => dispatch({ type: PUBLIC_MENU_ACTIONS.PUSH_TOAST, payload: toast }),
-      dismissToast: (toastId) =>
-        dispatch({ type: PUBLIC_MENU_ACTIONS.DISMISS_TOAST, payload: toastId }),
-      openConfirm: (payload) => dispatch({ type: PUBLIC_MENU_ACTIONS.OPEN_CONFIRM, payload }),
-      closeConfirm: () => dispatch({ type: PUBLIC_MENU_ACTIONS.CLOSE_CONFIRM })
-    }),
-    []
-  );
-
-  const value = useMemo(() => ({ state, actions }), [state, actions]);
+const PublicMenuSessionProvider = ({ children, identity, isPreviewAdmin }) => {
+  const [session] = useState(() => createPublicMenuFlowSession({ identity, isPreview: isPreviewAdmin }));
+  const state = useSyncExternalStore(session.subscribe, session.getState, session.getState);
+  useLayoutEffect(() => session.connect(), [session]);
+  const value = useMemo(() => ({
+    state,
+    actions: session.actions,
+    canTrackOrders: Boolean(identity.accountKey),
+    isPreviewAdmin
+  }), [identity.accountKey, isPreviewAdmin, session, state]);
   return <PublicMenuFlowContext.Provider value={value}>{children}</PublicMenuFlowContext.Provider>;
 };
 
-// Dedicated hook to keep context access consistent across screens/components.
-export const usePublicMenuFlowStore = () => {
-  const context = useContext(PublicMenuFlowContext);
+export const PublicMenuFlowProvider = ({ children }) => {
+  const location = useLocation();
+  const { user, loading } = useAuth();
+  const previewRequested = new URLSearchParams(location.search).get('preview_admin') === '1';
+  const [hasEnteredPreview, setHasEnteredPreview] = useState(previewRequested);
+  if (previewRequested && !hasEnteredPreview) setHasEnteredPreview(true);
+  const isPreviewAdmin = previewRequested || hasEnteredPreview;
 
-  if (!context) {
-    throw new Error('usePublicMenuFlowStore debe usarse dentro de PublicMenuFlowProvider');
+  const customerId = Number(user?.id_cliente || 0);
+  const sessionId = String(user?.sid || '');
+  const isCustomer = String(user?.tipo_usuario || '').trim().toUpperCase() === 'CLIENTE' &&
+    Number.isSafeInteger(customerId) && customerId > 0 && Boolean(sessionId);
+  const [resolved, setResolved] = useState(null);
+
+  useEffect(() => {
+    if (isPreviewAdmin || loading || !isCustomer) return undefined;
+    let current = true;
+    void resolvePublicMenuIdentity(customerId, sessionId).then((identity) => {
+      if (current) setResolved({ customerId, sessionId, identity });
+    });
+    return () => { current = false; };
+  }, [customerId, isCustomer, isPreviewAdmin, loading, sessionId]);
+
+  const resolvedIdentity = resolved?.customerId === customerId && resolved?.sessionId === sessionId
+    ? resolved.identity
+    : null;
+  if (!isPreviewAdmin && (loading || (isCustomer && !resolvedIdentity))) {
+    return <StateBlock variant="loading" title="Preparando tu menú" />;
   }
 
-  return context;
+  const identity = isPreviewAdmin || (user && !isCustomer)
+    ? ISOLATED_IDENTITY
+    : isCustomer ? resolvedIdentity : GUEST_IDENTITY;
+  const providerKey = isPreviewAdmin ? 'preview' : identity.draftOwner || ('isolated:' + sessionId);
+  return (
+    <PublicMenuSessionProvider key={providerKey} identity={identity} isPreviewAdmin={isPreviewAdmin}>
+      {children}
+    </PublicMenuSessionProvider>
+  );
 };
 

@@ -32,6 +32,8 @@ const CartSheet = ({
   onDecrease,
   onRemove,
   onConfirm,
+  onCloseOrderAttempt,
+  onAcknowledgeOmittedNotes,
   confirming = false,
   disabled = false,
   disabledReason = ''
@@ -131,6 +133,14 @@ const CartSheet = ({
         </div>
 
         <footer className="pm-cart-sheet__footer">
+          {onAcknowledgeOmittedNotes ? (
+            <div className="alert alert-warning mb-2" role="status">
+              <p className="mb-2">Al recargar se descartaron las notas de cocina. Puedes volver a ingresarlas configurando el producto.</p>
+              <button type="button" className="btn btn-outline-dark btn-sm" onClick={onAcknowledgeOmittedNotes}>
+                Continuar sin las notas omitidas
+              </button>
+            </div>
+          ) : null}
           <div className="pm-cart-sheet__total-row">
             <span>Total</span>
             <strong>{currencyFormatter.format(total || 0)}</strong>
@@ -147,6 +157,11 @@ const CartSheet = ({
           >
             {confirming ? 'Enviando pedido...' : (disabled && items.length > 0 ? disabledReason || 'Sucursal cerrada' : 'Confirmar pedido')}
           </button>
+          {onCloseOrderAttempt ? (
+            <button type="button" className="btn btn-outline-dark btn-sm w-100 mt-2" onClick={onCloseOrderAttempt}>
+              Cerrar intento
+            </button>
+          ) : null}
         </footer>
       </section>
     </div>

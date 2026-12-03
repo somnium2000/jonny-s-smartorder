@@ -6,6 +6,8 @@ export const createPublicMenuInitialState = () => ({
   pickupPaymentMethod: '',
   selectedMenu: null,
   cartRevision: 0,
+  cartItems: [],
+  omittedNotes: false,
   ui: {
     toasts: [],
     confirm: {
@@ -15,15 +17,5 @@ export const createPublicMenuInitialState = () => ({
       confirmLabel: 'Confirmar'
     }
   }
-});
-
-// Extract only safe fields for localStorage persistence.
-export const toPublicMenuSnapshot = (state) => ({
-  selectedBranch: state.selectedBranch,
-  orderType: state.orderType,
-  dineInTable: state.dineInTable || '',
-  pickupPaymentMethod: state.pickupPaymentMethod || '',
-  selectedMenu: state.selectedMenu,
-  cartRevision: state.cartRevision
 });
 

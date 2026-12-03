@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { usePublicMenuFlowStore } from '../store/PublicMenuFlowStore';
+import { usePublicMenuFlowStore } from '../store/publicMenuFlowContext';
 import { PUBLIC_MENU_STEPS } from '../types/publicMenuTypes';
 import {
   canAccessStep,
@@ -10,7 +10,7 @@ import {
 
 // High-level selectors so screens stay focused on rendering.
 export const usePublicMenuFlow = () => {
-  const { state, actions } = usePublicMenuFlowStore();
+  const { state, actions, canTrackOrders, isPreviewAdmin } = usePublicMenuFlowStore();
 
   const selectors = useMemo(
     () => ({
@@ -27,6 +27,8 @@ export const usePublicMenuFlow = () => {
   return {
     state,
     actions,
+    canTrackOrders,
+    isPreviewAdmin,
     selectors
   };
 };

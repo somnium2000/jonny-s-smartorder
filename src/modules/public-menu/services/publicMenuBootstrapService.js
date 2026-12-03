@@ -399,8 +399,12 @@ export const publicMenuBootstrapService = {
 
     const requestPromise = (async () => {
       const response = await apiFetch(endpoint, 'GET', null, { noCache: forceRefresh });
-      const payload = response?.data || {};
-      const items = Array.isArray(payload?.items) ? payload.items.map(normalizeCatalogItem) : [];
+      const payload = response?.data;
+      if (!Array.isArray(payload?.items) ||
+          (payload.menu?.id_sucursal && Number(payload.menu.id_sucursal) !== Number(idSucursal))) {
+        throw new Error('No pudimos verificar el catálogo de la sucursal.');
+      }
+      const items = payload.items.map(normalizeCatalogItem);
 
       const normalizedPayload = {
         menu: payload?.menu ? normalizeMenu(payload.menu) : null,
@@ -465,5 +469,21 @@ export const publicMenuBootstrapService = {
   async createOrder(payload) {
     const response = await apiFetch('/api/public-menu/pedidos', 'POST', payload);
     return response?.data || null;
+  },
+
+  async recoverOrder({ branchId, key }) {
+    const response = await apiFetch('/api/public-menu/pedidos/recuperar', 'POST', {
+      id_sucursal: branchId,
+      idempotency_key: key
+    });
+    return response?.data || null;
+  },
+
+  async closeOrderAttempt({ branchId, key }) {
+    const response = await apiFetch('/api/public-menu/pedidos/cerrar-intento', 'POST', {
+      id_sucursal: branchId,
+      idempotency_key: key
+    });
+    return response?.ok === true ? response.data : null;
   }
 };

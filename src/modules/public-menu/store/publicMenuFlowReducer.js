@@ -1,12 +1,13 @@
-import { createPublicMenuInitialState } from './publicMenuInitialState';
+import { createPublicMenuInitialState } from './publicMenuInitialState.js';
 
 export const PUBLIC_MENU_ACTIONS = Object.freeze({
-  HYDRATE: 'HYDRATE',
   SELECT_BRANCH: 'SELECT_BRANCH',
   SELECT_ORDER_TYPE: 'SELECT_ORDER_TYPE',
   SET_DINE_IN_TABLE: 'SET_DINE_IN_TABLE',
   SET_PICKUP_PAYMENT_METHOD: 'SET_PICKUP_PAYMENT_METHOD',
   SELECT_MENU: 'SELECT_MENU',
+  UPDATE_CART: 'UPDATE_CART',
+  ACKNOWLEDGE_OMITTED_NOTES: 'ACKNOWLEDGE_OMITTED_NOTES',
   RESET_FLOW: 'RESET_FLOW',
   PUSH_TOAST: 'PUSH_TOAST',
   DISMISS_TOAST: 'DISMISS_TOAST',
@@ -22,27 +23,11 @@ const withToastId = (toast) => ({
   createdAt: Date.now()
 });
 
-const applyHydrate = (state, payload) => {
-  if (!payload || typeof payload !== 'object') return state;
-  return {
-    ...state,
-    selectedBranch: payload.selectedBranch || null,
-    orderType: payload.orderType || null,
-    dineInTable: String(payload.dineInTable || ''),
-    pickupPaymentMethod: String(payload.pickupPaymentMethod || ''),
-    selectedMenu: payload.selectedMenu || null,
-    cartRevision: Number(payload.cartRevision || 0)
-  };
-};
-
 export const publicMenuFlowReducer = (state, action) => {
   switch (action.type) {
-    case PUBLIC_MENU_ACTIONS.HYDRATE:
-      return applyHydrate(state, action.payload);
-
     case PUBLIC_MENU_ACTIONS.SELECT_BRANCH: {
       const nextBranch = action.payload || null;
-      const changedBranch = Number(state.selectedBranch?.id) !== Number(nextBranch?.id);
+      const changedBranch = Number(state.selectedBranch?.id || 0) !== Number(nextBranch?.id || 0);
 
       return {
         ...state,
@@ -52,14 +37,18 @@ export const publicMenuFlowReducer = (state, action) => {
         dineInTable: changedBranch ? '' : state.dineInTable,
         pickupPaymentMethod: changedBranch ? '' : state.pickupPaymentMethod,
         selectedMenu: changedBranch ? null : state.selectedMenu,
+        cartItems: changedBranch ? [] : state.cartItems,
+        omittedNotes: !changedBranch && state.omittedNotes,
         cartRevision: changedBranch ? state.cartRevision + 1 : state.cartRevision
       };
     }
 
     case PUBLIC_MENU_ACTIONS.SELECT_ORDER_TYPE:
+      if (state.orderType === (action.payload || null)) return state;
       return {
         ...state,
         orderType: action.payload || null,
+        cartRevision: state.cartRevision + 1,
         // Solo conservamos mesa cuando la opcion activa es comer en restaurante.
         dineInTable: action.payload === 'dine-in' ? state.dineInTable : '',
         // Solo conservamos metodo cuando la opcion activa es retiro en local.
@@ -85,7 +74,21 @@ export const publicMenuFlowReducer = (state, action) => {
       };
 
     case PUBLIC_MENU_ACTIONS.RESET_FLOW:
-      return createPublicMenuInitialState();
+      return { ...createPublicMenuInitialState(), orderJournal: state.orderJournal, cartRevision: state.cartRevision + 1 };
+
+    case PUBLIC_MENU_ACTIONS.UPDATE_CART: {
+      const { revision, update } = action.payload;
+      if (!state.selectedBranch?.id || state.cartRevision !== revision || state.orderJournal.pending) return state;
+      const cartItems = update(state.cartItems);
+      return cartItems === state.cartItems ? state : {
+        ...state,
+        cartItems,
+        omittedNotes: cartItems.length > 0 && state.omittedNotes
+      };
+    }
+
+    case PUBLIC_MENU_ACTIONS.ACKNOWLEDGE_OMITTED_NOTES:
+      return state.omittedNotes ? { ...state, omittedNotes: false } : state;
 
     case PUBLIC_MENU_ACTIONS.PUSH_TOAST: {
       // Evita spam visual cuando un mismo error ocurre por click repetido o red lenta.

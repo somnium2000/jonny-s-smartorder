@@ -31,9 +31,11 @@ const STEP_COPY = {
 const THEME_STORAGE_KEY = 'pm_menu_theme_v2';
 
 const readInitialTheme = () => {
-  if (typeof window === 'undefined') return 'light';
-  const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
-  return saved === 'dark' ? 'dark' : 'light';
+  try {
+    return window.localStorage.getItem(THEME_STORAGE_KEY) === 'dark' ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
 };
 
 // Shell keeps step navigation and sticky actions centralized.
@@ -66,7 +68,11 @@ const PublicMenuFlowShell = () => {
 
   // Persiste el tema visual del menu publico entre visitas del cliente.
   useEffect(() => {
-    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // El tema sigue aplicado durante la visita.
+    }
   }, [theme]);
 
   const toggleTheme = () => {
@@ -135,7 +141,8 @@ const PublicMenuFlowShell = () => {
                   type="button"
                   className="pm-shell__header-btn"
                   onClick={() => {
-                    logout();
+                    actions.resetFlow();
+                    void logout();
                     navigate('/menu-publico');
                   }}
                 >

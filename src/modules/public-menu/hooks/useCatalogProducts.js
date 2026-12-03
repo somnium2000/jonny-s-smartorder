@@ -10,6 +10,7 @@ import {
 
 const CATALOG_SNAPSHOT_TTL_MS = 10 * 60 * 1000;
 const CATALOG_PERSISTENT_SNAPSHOT_TTL_MS = 24 * 60 * 60 * 1000;
+const EMPTY_PRODUCTS = [];
 
 const readStorageSnapshot = (storage, key, ttlMs) => {
   if (!storage) return null;
@@ -162,15 +163,19 @@ const matchesCatalogFilters = ({ product, selectedCategory, normalizedSearch }) 
 };
 
 // Hook real de catalogo publico conectado al backend.
-export const useCatalogProducts = ({ branchId, orderType }) => {
-  const [products, setProducts] = useState([]);
-  const [menuSummary, setMenuSummary] = useState(null);
+export const useCatalogProducts = ({ branchId, orderType, isPreviewAdmin }) => {
+  const [catalogView, setCatalogView] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [syncWarning, setSyncWarning] = useState('');
   const requestSequenceRef = useRef(0);
+  const snapshotKey = branchId && orderType ? buildCatalogSnapshotKey({ branchId, orderType }) : null;
+  const view = catalogView?.key === snapshotKey ? catalogView : null;
+  const products = view?.items ?? EMPTY_PRODUCTS;
+  const menuSummary = view?.menu || null;
+  const liveCatalog = view?.fresh ? view : null;
 
   // Carga catalogo real por sucursal y tipo de pedido.
   const loadCatalog = useCallback(async ({ forceRefresh = false } = {}) => {
@@ -178,25 +183,23 @@ export const useCatalogProducts = ({ branchId, orderType }) => {
     requestSequenceRef.current = requestId;
     const isCurrentRequest = () => requestSequenceRef.current === requestId;
 
-    if (!branchId) {
-      setProducts([]);
-      setMenuSummary(null);
+    if (!snapshotKey) {
+      setCatalogView(null);
       setSyncWarning('');
       setLoading(false);
-      return;
+      return null;
     }
 
-    if (forceRefresh) clearPublicMenuCatalogSnapshots({ branchId });
-
-    const snapshotKey = buildCatalogSnapshotKey({ branchId, orderType });
-    const snapshot = forceRefresh ? null : readCatalogSnapshot(snapshotKey);
+    const snapshot = isPreviewAdmin ? null : readCatalogSnapshot(snapshotKey);
+    if (forceRefresh && !isPreviewAdmin) clearPublicMenuCatalogSnapshots({ branchId });
     const hasSnapshot = Boolean(snapshot && Array.isArray(snapshot.items));
 
     try {
       // Si hay snapshot reciente, lo pintamos al instante para evitar espera percibida.
       if (hasSnapshot) {
-        setProducts(snapshot.items || []);
-        setMenuSummary(snapshot.menu || null);
+        setCatalogView((previous) => previous?.key === snapshotKey && previous.fresh
+          ? previous
+          : { ...snapshot, key: snapshotKey, fresh: false });
         setLoading(false);
       } else {
         setLoading(true);
@@ -207,13 +210,14 @@ export const useCatalogProducts = ({ branchId, orderType }) => {
       const response = await publicMenuBootstrapService.getCatalog({
         idSucursal: branchId,
         orderType,
-        forceRefresh
+        forceRefresh: true
       });
 
       if (!isCurrentRequest()) return null;
-      setProducts(Array.isArray(response?.items) ? response.items : []);
-      setMenuSummary(response?.menu || null);
-      writeCatalogSnapshot(snapshotKey, response);
+      const fresh = { ...response, key: snapshotKey, branchId: Number(branchId), orderType, fresh: true };
+      setCatalogView(fresh);
+      if (!isPreviewAdmin) writeCatalogSnapshot(snapshotKey, response);
+      return fresh;
     } catch (err) {
       if (!isCurrentRequest()) return null;
       const offline = typeof window !== 'undefined' && window.navigator?.onLine === false;
@@ -229,8 +233,7 @@ export const useCatalogProducts = ({ branchId, orderType }) => {
             : 'Mostramos una version reciente del menu mientras se restablece la conexion.'
         );
       } else {
-        setProducts([]);
-        setMenuSummary(null);
+        setCatalogView({ key: snapshotKey, items: EMPTY_PRODUCTS, menu: null, fresh: false });
         setError(toPublicMenuUiErrorMessage(err, fallbackMessage));
       }
     } finally {
@@ -238,7 +241,7 @@ export const useCatalogProducts = ({ branchId, orderType }) => {
       if (isCurrentRequest() && !hasSnapshot) setLoading(false);
     }
     return null;
-  }, [branchId, orderType]);
+  }, [branchId, isPreviewAdmin, orderType, snapshotKey]);
 
   // Re-carga cuando cambia contexto base (sucursal/tipo pedido).
   useEffect(() => {
@@ -331,15 +334,16 @@ export const useCatalogProducts = ({ branchId, orderType }) => {
 
   return {
     products,
+    liveCatalog,
     availableProducts,
     filteredProducts,
     categories,
     menuSummary,
     searchTerm,
     selectedCategory,
-    loading,
-    error,
-    syncWarning,
+    loading: Boolean(snapshotKey && (!view || loading)),
+    error: view ? error : '',
+    syncWarning: view ? syncWarning : '',
     stats,
     setSearchTerm,
     setSelectedCategory,

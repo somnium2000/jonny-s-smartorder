@@ -15,6 +15,7 @@ const OrderSuccessModal = ({
   order,
   branchName = '',
   orderTypeLabel = '',
+  recovered = false,
   onClose
 }) => {
   if (!open) return null;
@@ -44,9 +45,11 @@ const OrderSuccessModal = ({
         </div>
 
         <span className="pm-order-success__eyebrow">Pedido recibido</span>
-        <h2 id="pm-order-success-title">Tu orden fue enviada correctamente</h2>
+        <h2 id="pm-order-success-title">{recovered ? 'Encontramos tu pedido' : 'Tu orden fue enviada correctamente'}</h2>
         <p>
-          Ya estamos preparando tu pedido. Puedes guardar este numero para consultarlo con el restaurante.
+          {recovered
+            ? 'Puedes guardar este número para consultar el estado con el restaurante.'
+            : 'Ya estamos preparando tu pedido. Puedes guardar este numero para consultarlo con el restaurante.'}
         </p>
 
         <dl className="pm-order-success__summary">
@@ -68,6 +71,18 @@ const OrderSuccessModal = ({
             <dt>Total</dt>
             <dd>{formatTotal(order?.total)}</dd>
           </div>
+          {recovered && order?.estado ? (
+            <div>
+              <dt>Estado</dt>
+              <dd>{order.estado.replaceAll('_', ' ')}</dd>
+            </div>
+          ) : null}
+          {recovered && order?.estado_pago ? (
+            <div>
+              <dt>Pago</dt>
+              <dd>{order.estado_pago.replaceAll('_', ' ')}</dd>
+            </div>
+          ) : null}
         </dl>
 
         <div className="pm-order-success__actions">

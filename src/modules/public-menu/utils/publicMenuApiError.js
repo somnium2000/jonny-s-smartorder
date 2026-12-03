@@ -5,9 +5,24 @@ const PUBLIC_MENU_AUTH_CODES = new Set([
   'PUBLIC_MENU_FORBIDDEN'
 ]);
 
+const DEFINITIVE_CREATE_REJECTIONS = new Map([
+  [400, ['PUBLIC_MENU_VALIDATION_ERROR', 'PUBLIC_MENU_BAD_REQUEST']],
+  [401, ['PUBLIC_MENU_UNAUTHORIZED']],
+  [403, ['PUBLIC_MENU_FORBIDDEN']],
+  [429, ['PUBLIC_MENU_RATE_LIMIT']]
+]);
+
 const normalizeText = (value) => String(value || '').trim();
 
 const toUpperCode = (value) => normalizeText(value).toUpperCase();
+
+// Estos pares de status y código corresponden a rechazos definitivos del POST de creación.
+export const isDefinitivePublicOrderRejection = (error) => {
+  const data = error?.data;
+  return data?.ok === false &&
+    typeof data.request_id === 'string' && Boolean(data.request_id.trim()) &&
+    (DEFINITIVE_CREATE_REJECTIONS.get(error.status)?.includes(data.code) ?? false);
+};
 
 export const extractPublicMenuRequestId = (error) => {
   const data = error?.data;
