@@ -33,6 +33,8 @@ export default function VentaComposerSummary({
   onOpenFinalize,
   onOpenRegistrarPago,
   checkoutOpen = false,
+  accountMode = false,
+  onActionHostChange,
   variant = 'side',
   onClose
 }) {
@@ -110,7 +112,7 @@ export default function VentaComposerSummary({
             className="ventas-create-modal__section-label"
             id={isSheet ? 'ventas-caja-mobile-cart-title' : undefined}
           >
-            <i className="bi bi-cart3" /> Carrito de venta
+            <i className="bi bi-cart3" /> {accountMode ? 'Nuevo consumo' : 'Carrito de venta'}
           </div>
           <div className="ventas-cart-panel__header-actions">
             <span className="ventas-create-modal__count-pill">
@@ -381,7 +383,7 @@ export default function VentaComposerSummary({
         </div>
       </section>
 
-      <section className="ventas-pendientes-compact">
+      {!accountMode ? <section className="ventas-pendientes-compact">
         <div>
           <strong>Pagos pendientes</strong>
           <span>{pendingLabel}</span>
@@ -389,7 +391,7 @@ export default function VentaComposerSummary({
         <button type="button" onClick={onOpenRegistrarPago} disabled={!financialOperationsEnabled}>
           <i className="bi bi-cash-coin" /> Cobrar
         </button>
-      </section>
+      </section> : null}
 
       <footer className="ventas-create-modal__totals">
         {shouldShowExtrasBreakdown ? (
@@ -420,6 +422,7 @@ export default function VentaComposerSummary({
           <span>Total</span>
           <strong>{composer.formatCurrency(composer.total + Number(deliveryCost || 0))}</strong>
         </div>
+        {checkoutOpen && !accountMode && !isSheet ? <div className="ventas-cart-checkout-action" ref={onActionHostChange} /> : null}
 
         {composer.submitError ? <div className="ventas-create-modal__error">{composer.submitError}</div> : null}
         {quantityValidationMessage ? <div className="ventas-create-modal__error">{quantityValidationMessage}</div> : null}
@@ -442,7 +445,7 @@ export default function VentaComposerSummary({
             'Agrega items para continuar'
           ) : (
             <>
-              <i className="bi bi-arrow-right-circle" /> Continuar
+              <i className="bi bi-arrow-right-circle" /> {accountMode ? 'Continuar con cuenta' : 'Continuar'}
             </>
           )}
         </button> : null}

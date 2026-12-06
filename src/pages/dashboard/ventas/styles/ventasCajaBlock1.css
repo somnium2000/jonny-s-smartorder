@@ -351,6 +351,24 @@
   outline-offset: 2px;
 }
 
+.ventas-finalizar-modal__field-label { display: block; margin-bottom: 5px; font-size: .84rem; font-weight: 800; }
+.ventas-finalizar-modal__choice-row { display: flex; flex-wrap: wrap; gap: 7px; }
+.ventas-finalizar-modal__choice-row button {
+  min-height: 40px; padding: 7px 13px; border: 1px solid #c7b7a6; border-radius: 9px;
+  background: #fff; color: #5e3b23; font-size: .82rem; font-weight: 700; cursor: pointer;
+}
+.ventas-finalizar-modal__choice-row button[aria-pressed="true"] { background: #8d4b20; color: #fff; border-color: #8d4b20; }
+.ventas-finalizar-modal__choice-row button:focus-visible { outline: 3px solid #b97036; outline-offset: 2px; }
+.ventas-finalizar-modal__payment-summary strong { font-size: 1.1rem; color: #6f370d; }
+.ventas-cart-checkout-action { width: 100%; }
+.ventas-cart-checkout-action__button { width: 100%; min-height: 44px; }
+@media (min-width: 992px) {
+  .ventas-caja-page .ventas-finalizar-inline .ventas-finalizar-inline__footer-confirm { display: none; }
+}
+@media (max-width: 991.98px) {
+  .ventas-cart-panel--side .ventas-cart-checkout-action { display: none; }
+}
+
 @media (max-width: 991.98px) {
   .ventas-caja-page .ventas-caja-card {
     height: auto;

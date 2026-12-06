@@ -636,18 +636,16 @@ test.describe('Caja: checkout integrado responsive', () => {
     await openFinalize(page);
     await expect(amount).toHaveValue((exact + 25).toFixed(2));
 
-    await checkout.getByRole('combobox', { name: 'Metodo de pago' }).click();
-    await checkout.getByRole('option', { name: 'Tarjeta' }).click();
+    await checkout.getByRole('group', { name: 'Método de pago' }).getByRole('button', { name: 'Tarjeta' }).click();
     await checkout.getByRole('textbox', { name: 'Referencia' }).fill('POS-123');
     await expect(checkout.getByTestId('ventas-confirmar-pago')).toBeEnabled();
-    await checkout.getByRole('combobox', { name: 'Metodo de pago' }).click();
-    await checkout.getByRole('option', { name: 'Transferencia' }).click();
+    await checkout.getByRole('group', { name: 'Método de pago' }).getByRole('button', { name: 'Transferencia' }).click();
     await expect(checkout.getByRole('textbox', { name: 'Referencia' })).toHaveValue('POS-123');
     await checkout.getByTestId('ventas-finalizar-tab-pendiente').click();
-    await checkout.getByRole('combobox', { name: 'Modalidad' }).click();
-    await checkout.getByRole('option', { name: 'DELIVERY' }).click();
+    await checkout.getByRole('group', { name: 'Modalidad' }).getByRole('button', { name: 'DELIVERY' }).click();
     await expect(checkout.getByText('Direccion de entrega (opcional)')).toBeVisible();
-    await expect(checkout.getByTestId('ventas-crear-pedido-pendiente')).toBeVisible();
+    await expect(page.locator('.ventas-cart-checkout-action__button')).toHaveText('Crear pedido pendiente');
+    await expect(page.locator('.ventas-cart-checkout-action__button')).toBeVisible();
 
     await page.setViewportSize({ width: 900, height: 768 });
     await checkout.getByRole('button', { name: 'Volver al catálogo' }).last().click();
@@ -678,5 +676,103 @@ test.describe('Caja: checkout integrado responsive', () => {
     await page.keyboard.press('Escape');
     await expect.poll(async () => page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Abrir menú principal');
     expect(mutations.filter(({ path }) => /\/ventas\/(?:ventas|pedidos-pendientes|pedidos\/\d+\/cobrar)/.test(path))).toHaveLength(0);
+  });
+});
+
+test.describe('Pedidos: cuentas abiertas responsive', () => {
+  test.beforeAll(async ({ baseURL }) => { ensureLocalOnly(baseURL); });
+
+  test('muestra consumos historicos, precuenta y solo el nuevo consumo', async ({ page }, testInfo) => {
+    const mutations = [];
+    const permissions = ['VENTAS_VER', 'VENTAS_CREAR'];
+    const session = { id_sesion_caja: 19, id_caja: 3, id_sucursal: 1, estado_codigo: 'ABIERTA', rol_codigo: 'RESPONSABLE' };
+    const account = {
+      id_cuenta_abierta: 42, id_sucursal: 1, referencia: 'Mesa 4', nombre_cliente: 'Cliente QA',
+      estado: 'ABIERTA', version: 3, fecha_apertura: '2026-12-06T12:00:00',
+      monto_pendiente: '385.00', total: '385.00', pedidos_count: 3
+    };
+    const orders = [1, 2, 3].map((number) => ({
+      id_pedido: 1000 + number, fecha_hora_pedido: `2026-12-06T12:0${number}:00`,
+      estado_preparacion: number === 3 ? 'En preparación' : 'Entregado',
+      monto_pendiente: number === 3 ? '145.00' : '120.00',
+      items: [{ id_detalle_pedido: 2000 + number, id_pedido: 1000 + number,
+        cantidad: 1, nombre_item: 'Alitas BBQ con papas extra y nombre histórico largo',
+        precio_unitario: '100.00', total: number === 3 ? '145.00' : '120.00',
+        extras: [{ nombre: 'Papas extra', cantidad_total: 1, precio_unitario: '20.00' }] }]
+    }));
+    const recipes = [{ id_receta: 91, id_tipo_departamento: 5, nombre_receta: 'Nuevo consumo de alitas',
+      precio: 140, estado: true, requiere_complementos: false }];
+
+    await page.addInitScript(() => { window.print = () => { window.__precuentaPrinted = true; }; });
+    await page.route('**/*', async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const path = url.pathname;
+      const method = request.method().toUpperCase();
+      if (url.hostname.endsWith('.supabase.co')) { await route.abort('blockedbyclient'); return; }
+      if (method !== 'GET' && method !== 'HEAD') {
+        mutations.push({ method, path, body: request.postDataJSON() });
+        await route.abort('blockedbyclient');
+        return;
+      }
+      let payload;
+      if (path === '/me') payload = { usuario: { id_usuario: 91, id_sucursal: 1, nombre_usuario: 'QA Caja', roles: ['ADMIN'], permisos: permissions }, roles: ['ADMIN'], permisos: permissions };
+      else if (path === '/perfil') payload = { perfil: {} };
+      else if (path === '/seguridad/permisos') payload = { permisos: permissions };
+      else if (path === '/ventas/caja/bootstrap') payload = { data: { id_sucursal: 1,
+        sucursales_disponibles: [{ id_sucursal: 1, nombre_sucursal: 'Tegucigalpa' }],
+        departamentos: [{ id_tipo_departamento: 5, nombre_departamento: 'Alitas' }],
+        departamento_activo: { id_tipo_departamento: 5 }, recetas: recipes, sesion_caja: session }, meta: {} };
+      else if (path === '/ventas/cajas/mi-asignacion-activa' || path === '/ventas/cajas/mi-sesion-activa') payload = { ...session, estado_operativo: 'SESION_ACTIVA_USUARIO', puede_operar: true };
+      else if (path === '/ventas/cuentas-abiertas') payload = { items: [account], total: 1, page_size: 20 };
+      else if (path === '/ventas/cuentas-abiertas/metodos-pago') payload = { items: [
+        { id_metodo_pago: 1, codigo: 'EFECTIVO', nombre: 'Efectivo', afecta_efectivo: true },
+        { id_metodo_pago: 2, codigo: 'TARJETA', nombre: 'Tarjeta', afecta_efectivo: false },
+        { id_metodo_pago: 3, codigo: 'TRANSFERENCIA', nombre: 'Transferencia', afecta_efectivo: false }
+      ] };
+      else if (path === '/ventas/cuentas-abiertas/42') payload = { ...account, pedidos: orders };
+      else if (path === '/ventas/cuentas-abiertas/42/precuenta') payload = { ...account,
+        leyenda: 'Precuenta no fiscal', subtotal: '350.00', descuentos: '0.00', impuestos: '35.00',
+        items: orders.flatMap((order) => order.items) };
+      else if (path === '/ventas') payload = [];
+      else if (path === '/ventas/catalogos/recetas') payload = recipes;
+      else if (path.startsWith('/ventas/')) payload = [];
+      if (payload === undefined) { await route.continue(); return; }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) });
+    });
+
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto('/auth/login');
+    await page.evaluate(() => localStorage.setItem('smartorder_auth_session_hint', '1'));
+    await page.goto('/dashboard/ventas?tab=pedidos');
+    await page.getByRole('tab', { name: 'Cuentas abiertas' }).click();
+    await expect(page.getByText('Mesa 4').first()).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('cuentas-1366.png') });
+    await page.getByRole('button', { name: 'Ver cuenta' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Mesa 4' });
+    await expect(dialog.getByText('Alitas BBQ con papas extra y nombre histórico largo')).toHaveCount(3);
+    await dialog.getByRole('button', { name: 'Ver precuenta' }).click();
+    await expect(dialog.getByText('Precuenta no fiscal')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Imprimir precuenta' }).click();
+    expect(await page.evaluate(() => window.__precuentaPrinted)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('cuenta-detalle-1366.png') });
+    await page.setViewportSize({ width: 900, height: 768 });
+    await page.screenshot({ path: testInfo.outputPath('cuenta-detalle-900.png') });
+    await page.setViewportSize({ width: 425, height: 820 });
+    await page.screenshot({ path: testInfo.outputPath('cuenta-detalle-mobile.png') });
+    await dialog.getByRole('button', { name: 'Agregar consumo' }).click();
+    await expect(page.getByText(/Cuenta #42.*acumulado/)).toBeVisible();
+    await page.getByRole('button', { name: 'Agregar Nuevo consumo de alitas' }).click();
+    await page.getByRole('button', { name: 'Abrir carrito de venta' }).click();
+    await page.getByRole('dialog', { name: /Nuevo consumo/ }).getByRole('button', { name: /Continuar con cuenta/ }).click();
+    await expect(page.getByText('Este carrito contiene solo los artículos nuevos.')).toBeVisible();
+    expect(await page.locator('.ventas-caja-mobile-cart-sheet').count()).toBe(0);
+    const accountCheckoutOrder = await page.evaluate(() => ({
+      checkoutTop: document.querySelector('.cuenta-consumo-checkout').getBoundingClientRect().top,
+      sessionBottom: document.querySelector('.ventas-caja__session-panel').getBoundingClientRect().bottom
+    }));
+    expect(accountCheckoutOrder.checkoutTop).toBeGreaterThanOrEqual(accountCheckoutOrder.sessionBottom - GEOMETRY_TOLERANCE_PX);
+    await page.screenshot({ path: testInfo.outputPath('cuenta-consumo-mobile.png') });
+    expect(mutations).toEqual([]);
   });
 });

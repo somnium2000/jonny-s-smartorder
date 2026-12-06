@@ -12,22 +12,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { resolveActivePaymentSessionId } from '../utils/resolveActivePaymentSessionId.mjs';
 
 const source = readFileSync(resolve('src/pages/dashboard/ventas/components/PedidosView.jsx'), 'utf8').replace(/\r\n/g, '\n');
-
-const extractFunctionSource = (marker) => {
-  const start = source.indexOf(marker);
-  assert.notEqual(start, -1, `No se encontro: ${marker}`);
-  const end = source.indexOf('\n};', start);
-  assert.notEqual(end, -1, `No se encontro el cierre de: ${marker}`);
-  return source.slice(start, end + 3);
-};
-
-const resolveActivePaymentSessionId = new Function(`
-  ${extractFunctionSource('const toPositiveId = (value) => {')}
-  ${extractFunctionSource('export const resolveActivePaymentSessionId = (sesionCaja, { idSucursal, idUsuario } = {}) => {').replace('export const resolveActivePaymentSessionId', 'const resolveActivePaymentSessionId')}
-  return resolveActivePaymentSessionId;
-`)();
 
 describe('resolveActivePaymentSessionId — validacion de la sesion devuelta por el bootstrap', () => {
   it('Caso 2: sesion abierta, misma sucursal, responsable = usuario autenticado -> acepta id_sesion_caja', () => {
