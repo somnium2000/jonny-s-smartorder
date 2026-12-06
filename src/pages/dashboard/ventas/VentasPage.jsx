@@ -44,6 +44,7 @@ import {
   resolveVentasStatsVisibility
 } from '../../../utils/permissions';
 import './styles/ventas.css';
+import './styles/ventasCajaBlock1.css';
 
 const VENTAS_TABS = new Set(['ventas', 'caja', 'pedidos', 'descuentos']);
 

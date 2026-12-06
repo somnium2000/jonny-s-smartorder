@@ -26,10 +26,23 @@ const DashboardLayout = () => {
   const location = useLocation();
   const { user } = useAuth();
   const [isSidebarCollapsed, setSidebarCollapsed] = useState(() => readStoredSidebarState());
+  const [cajaMenuLocationKey, setCajaMenuLocationKey] = useState(null);
 
   const isPantallaCocina = (Array.isArray(user?.roles) ? user.roles : [])
     .some((role) => SCREEN_MODE_ROLES.has(normalizeRoleName(role)));
   const isPantallaCocinaRoute = isPantallaCocina && location.pathname.startsWith("/dashboard/cocina");
+  const isCajaRoute = location.pathname.startsWith("/dashboard/ventas")
+    && new URLSearchParams(location.search).get("tab") === "caja";
+  const isCajaMenuOpen = isCajaRoute && cajaMenuLocationKey === location.key;
+
+  useEffect(() => {
+    if (!isCajaMenuOpen) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") setCajaMenuLocationKey(null);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [isCajaMenuOpen]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -54,11 +67,27 @@ const DashboardLayout = () => {
           </div>
         </div>
       ) : (
-        <div className={`dashboard-shell ${isSidebarCollapsed ? "shell--collapsed" : ""}`}>
-          <Sidebar isCollapsed={isSidebarCollapsed} toggleSidebar={toggleSidebar} />
+        <div className={`dashboard-shell ${isCajaRoute ? `dashboard-shell--caja ${isCajaMenuOpen ? "caja-menu-open" : ""}` : isSidebarCollapsed ? "shell--collapsed" : ""}`}>
+          {isCajaRoute && isCajaMenuOpen ? (
+            <button
+              type="button"
+              className="dashboard-caja-menu-backdrop"
+              aria-label="Cerrar menú principal"
+              onClick={() => setCajaMenuLocationKey(null)}
+            />
+          ) : null}
+          <Sidebar
+            isCollapsed={isCajaRoute ? false : isSidebarCollapsed}
+            toggleSidebar={isCajaRoute ? () => setCajaMenuLocationKey(null) : toggleSidebar}
+            isCajaMenu={isCajaRoute}
+          />
 
           <div className="main-content">
-            <Navbar />
+            <Navbar
+              showMainMenuButton={isCajaRoute}
+              isMainMenuOpen={isCajaMenuOpen}
+              onOpenMainMenu={() => setCajaMenuLocationKey(location.key)}
+            />
             <Outlet />
           </div>
 

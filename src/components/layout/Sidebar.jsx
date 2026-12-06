@@ -3,7 +3,7 @@ import logo from '../../assets/images/sinFondo.jpeg';
 import { usePermisos } from '../../context/PermisosContext';
 import { getVisibleModuleItems } from '../../utils/permissions';
 
-const Sidebar = ({ isCollapsed, toggleSidebar }) => {
+const Sidebar = ({ isCollapsed, toggleSidebar, isCajaMenu = false }) => {
   const location = useLocation();
   const { isSuperAdmin, loading, permisos } = usePermisos();
   const visibleItems = getVisibleModuleItems(permisos, { isSuperAdmin });
@@ -76,7 +76,7 @@ const Sidebar = ({ isCollapsed, toggleSidebar }) => {
             type="button"
             className="collapse-btn"
             onClick={toggleSidebar}
-            aria-label={isCollapsed ? 'Expandir barra lateral' : 'Colapsar barra lateral'}
+            aria-label={isCajaMenu ? 'Cerrar menú principal' : isCollapsed ? 'Expandir barra lateral' : 'Colapsar barra lateral'}
             aria-expanded={!isCollapsed}
             aria-controls="sidebar-menu-principal"
           >

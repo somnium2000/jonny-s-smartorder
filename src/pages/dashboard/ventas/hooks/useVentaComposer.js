@@ -113,6 +113,10 @@ const buildInitialState = ({ isSuperAdmin = false, defaultSucursalId = null } = 
   search: '',
   activeCategory: DEFAULT_DEPARTMENT_ID,
   activeCategoryManuallySelected: false,
+  categorySelections: {
+    RECETAS: { value: DEFAULT_DEPARTMENT_ID, manual: false },
+    PRODUCTOS: { value: 'all', manual: false }
+  },
   selectedSucursal: isSuperAdmin ? '' : String(defaultSucursalId || ''),
   selectedClient: 'cf',
   clientPickerOpen: false,
@@ -720,10 +724,32 @@ export const useVentaComposer = ({
       return {
         ...current,
         activeCategory: defaultDepartment,
-        activeCategoryManuallySelected: false
+        activeCategoryManuallySelected: false,
+        categorySelections: {
+          ...current.categorySelections,
+          RECETAS: { value: defaultDepartment, manual: false }
+        }
       };
     });
   }, [mutationBlocked, tiposDepartamento, state.activeCatalog, state.activeCategory, state.activeCategoryManuallySelected]);
+
+  useEffect(() => {
+    if (mutationBlocked || !Array.isArray(categorias) || categorias.length === 0) return;
+    setState((current) => {
+      if (current.activeCatalog !== 'PRODUCTOS' || current.activeCategory === 'all') return current;
+      const isValid = categorias.some((row) => String(row.id_categoria_producto) === String(current.activeCategory));
+      if (isValid) return current;
+      return {
+        ...current,
+        activeCategory: 'all',
+        activeCategoryManuallySelected: false,
+        categorySelections: {
+          ...current.categorySelections,
+          PRODUCTOS: { value: 'all', manual: false }
+        }
+      };
+    });
+  }, [categorias, mutationBlocked, state.activeCatalog, state.activeCategory]);
 
   useEffect(() => {
     if (mutationBlocked) return;
@@ -752,6 +778,10 @@ export const useVentaComposer = ({
         activeCatalog: DEFAULT_CATALOG_KEY,
         activeCategory: resolveDefaultDepartmentId(tiposDepartamento),
         activeCategoryManuallySelected: false,
+        categorySelections: {
+          RECETAS: { value: resolveDefaultDepartmentId(tiposDepartamento), manual: false },
+          PRODUCTOS: { value: 'all', manual: false }
+        },
         search: ''
       };
     });
@@ -1512,25 +1542,41 @@ export const useVentaComposer = ({
     setActiveCatalog: (key) =>
       setState((current) => {
         const nextKey = String(key || '').trim().toUpperCase();
+        if (nextKey === current.activeCatalog) return current;
+        const categorySelections = ['RECETAS', 'PRODUCTOS'].includes(current.activeCatalog)
+          ? {
+              ...current.categorySelections,
+              [current.activeCatalog]: {
+                value: current.activeCategory,
+                manual: current.activeCategoryManuallySelected
+              }
+            }
+          : current.categorySelections;
+        const remembered = categorySelections[nextKey];
         return {
           ...current,
           activeCatalog: nextKey,
           search: '',
-          activeCategoryManuallySelected: ['PRODUCTOS', 'EXTRAS'].includes(nextKey)
-            || ['PRODUCTOS', 'EXTRAS'].includes(current.activeCatalog)
-            ? false
-            : current.activeCategoryManuallySelected,
-          activeCategory: ['PRODUCTOS', 'EXTRAS'].includes(nextKey)
-            ? 'all'
-            : (['PRODUCTOS', 'EXTRAS'].includes(current.activeCatalog)
-                ? resolveDefaultDepartmentId(tiposDepartamento)
-                : current.activeCategory)
+          categorySelections,
+          activeCategoryManuallySelected: remembered?.manual ?? false,
+          activeCategory: remembered?.value
+            ?? (nextKey === 'RECETAS' ? resolveDefaultDepartmentId(tiposDepartamento) : 'all')
         };
       }),
     setSearch: (value) => setPartialState({ search: value }),
     setActiveCategory: (value) => {
       const nextDepartment = String(value || 'all');
-      setPartialState({ activeCategory: nextDepartment, activeCategoryManuallySelected: true });
+      setState((current) => ({
+        ...current,
+        activeCategory: nextDepartment,
+        activeCategoryManuallySelected: true,
+        categorySelections: ['RECETAS', 'PRODUCTOS'].includes(current.activeCatalog)
+          ? {
+              ...current.categorySelections,
+              [current.activeCatalog]: { value: nextDepartment, manual: true }
+            }
+          : current.categorySelections
+      }));
       if (state.activeCatalog === 'RECETAS' && selectedSucursalId) {
         void onDepartmentDemand?.({
           idSucursal: selectedSucursalId,
@@ -1556,6 +1602,10 @@ export const useVentaComposer = ({
           activeCatalog: changed ? DEFAULT_CATALOG_KEY : current.activeCatalog,
           activeCategory: changed ? resolveDefaultDepartmentId(tiposDepartamento) : current.activeCategory,
           activeCategoryManuallySelected: changed ? false : current.activeCategoryManuallySelected,
+          categorySelections: changed ? {
+            RECETAS: { value: resolveDefaultDepartmentId(tiposDepartamento), manual: false },
+            PRODUCTOS: { value: 'all', manual: false }
+          } : current.categorySelections,
           search: changed ? '' : current.search,
           temporarySessionId: '',
           selectedDiscountId: '',
