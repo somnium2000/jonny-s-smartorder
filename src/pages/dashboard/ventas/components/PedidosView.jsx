@@ -16,8 +16,10 @@ import {
 import PedidosEmptyState from './PedidosEmptyState';
 import VentaRegistrarPagoPedidoModal from './VentaRegistrarPagoPedidoModal';
 import VentaDetalleModal from './VentaDetalleModal';
+import CuentasAbiertasView from './CuentasAbiertasView';
 import VentasToast from './VentasToast';
 import { createPollingRequestCoordinator } from '../../../../utils/pollingRequestCoordinator.mjs';
+import { resolveActivePaymentSessionId } from '../utils/resolveActivePaymentSessionId.mjs';
 
 const PEDIDOS_POLL_DELAY_MS = 8_000;
 const PEDIDOS_POLL_MAX_DELAY_MS = 60_000;
@@ -125,19 +127,6 @@ const toPositiveId = (value) => {
 // /ventas/caja/bootstrap si es positiva, corresponde a la sucursal
 // efectiva, esta abierta, y pertenece o autoriza al usuario autenticado
 // segun la respuesta del backend (responsable o con rol de participacion).
-export const resolveActivePaymentSessionId = (sesionCaja, { idSucursal, idUsuario } = {}) => {
-  const idSesion = toPositiveId(sesionCaja?.id_sesion_caja);
-  if (!idSesion) return null;
-  const idSucursalSesion = toPositiveId(sesionCaja?.id_sucursal);
-  if (idSucursal && idSucursalSesion && idSucursalSesion !== idSucursal) return null;
-  const estado = String(sesionCaja?.estado_codigo || 'ABIERTA').trim().toUpperCase();
-  if (estado !== 'ABIERTA') return null;
-  const idResponsable = toPositiveId(sesionCaja?.id_usuario_responsable);
-  const rolParticipacion = String(sesionCaja?.rol_participacion || sesionCaja?.rol_codigo || '').trim();
-  if (idResponsable && idUsuario && idResponsable !== idUsuario && !rolParticipacion) return null;
-  return idSesion;
-};
-
 const normalizePedidoForPagoModal = (pedido) => ({
   id_pedido: Number(pedido?.id_pedido ?? 0) || null,
   codigo_venta_operativo: buildPedidoVisibleCode(pedido),
@@ -232,8 +221,12 @@ export default function PedidosView({
   canPrintVenta = false,
   onPrintFactura,
   onPrintComanda,
-  onSuccessfulPendingOrderPaymentPrint
+  onSuccessfulPendingOrderPaymentPrint,
+  onStartAccount
 }) {
+  const [section, setSection] = useState(() =>
+    window.sessionStorage.getItem('ventas.pedidos.section') === 'cuentas' ? 'cuentas' : 'pedidos');
+  useEffect(() => { window.sessionStorage.setItem('ventas.pedidos.section', section); }, [section]);
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
   const [pedidos, setPedidos] = useState([]);
@@ -1065,6 +1058,23 @@ export default function PedidosView({
 
   return (
     <div className="ventas-page ventas-pedidos-page">
+      <div className="ventas-pedidos-section-tabs" role="tablist" aria-label="Secciones de Pedidos">
+        <button type="button" role="tab" aria-selected={section === 'pedidos'}
+          className={`ventas-pedidos-section-tabs__item${section === 'pedidos' ? ' is-active' : ''}`}
+          onClick={() => setSection('pedidos')}>Pedidos</button>
+        <button type="button" role="tab" aria-selected={section === 'cuentas'}
+          className={`ventas-pedidos-section-tabs__item${section === 'cuentas' ? ' is-active' : ''}`}
+          onClick={() => setSection('cuentas')}>Cuentas abiertas</button>
+      </div>
+      {section === 'cuentas' ? <CuentasAbiertasView
+        idSucursal={effectiveSucursalId}
+        idUsuario={userId}
+        sessionId={paymentSessionId}
+        sessionLoading={paymentSessionLoading}
+        sessionError={paymentSessionError}
+        onStartAccount={onStartAccount}
+      /> : null}
+      {section === 'pedidos' ? (
       <section className="ventas-pedidos-board">
         <header className="ventas-pedidos-header">
           <div className="ventas-pedidos-header__title">
@@ -1171,6 +1181,7 @@ export default function PedidosView({
           ))}
         </div>
       </section>
+      ) : null}
 
       <ConfirmActionModal
         open={confirmDialog.open}

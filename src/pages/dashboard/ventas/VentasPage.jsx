@@ -134,6 +134,8 @@ export default function VentasPage() {
   const [reversionOpen, setReversionOpen] = useState(false);
   const [selectedVenta, setSelectedVenta] = useState(null);
   const [selectedVentaReversion, setSelectedVentaReversion] = useState(null);
+  const [accountDraft, setAccountDraft] = useState(null);
+  useEffect(() => { setAccountDraft(null); }, [authenticatedUserId]);
   const [comandaPrompt, setComandaPrompt] = useState(createClosedComandaPrompt);
   const detailRequestRef = useRef(0);
   const printerConfigCacheRef = useRef(new Map());
@@ -1202,6 +1204,9 @@ export default function VentasPage() {
 
       {activeTab === 'caja' ? (
         <CajaView
+          accountDraft={accountDraft}
+          onExitAccount={() => { setAccountDraft(null); goToTab('pedidos'); }}
+          onAccountCompleted={() => { setAccountDraft(null); goToTab('pedidos'); }}
           sucursales={sucursales}
           isSuperAdmin={isSuperAdmin}
           userId={authenticatedUserId}
@@ -1244,6 +1249,7 @@ export default function VentasPage() {
 
       {activeTab === 'pedidos' ? (
         <PedidosView
+          onStartAccount={(draft) => { setAccountDraft(draft); goToTab('caja'); }}
           userId={authenticatedUserId}
           isSuperAdmin={isSuperAdmin}
           sucursales={sucursales}

@@ -11,6 +11,9 @@ import VentaExtrasModal from './VentaExtrasModal';
 import VentaFinalizarOperacionModal from './VentaFinalizarOperacionModal';
 import VentaRegistrarPagoPedidoModal from './VentaRegistrarPagoPedidoModal';
 import ventasService from '../../../../services/ventasService';
+import cuentasAbiertasService from '../../../../services/cuentasAbiertasService';
+import CuentaConsumoCheckout from './CuentaConsumoCheckout';
+import '../styles/cuentasAbiertas.css';
 import printerDeviceDetectionService from '../../../../services/printerDeviceDetectionService';
 import { useAuth } from '../../../../hooks/useAuth';
 import AppSelect from '../../../../components/common/AppSelect';
@@ -236,7 +239,10 @@ export default function CajaView({
   onRecipesDepartmentDemand,
   onClientesRefresh,
   onClienteCatalogUpsert,
-  onNotify
+  onNotify,
+  accountDraft = null,
+  onExitAccount,
+  onAccountCompleted
 }) {
   const { user } = useAuth();
   const userIdentity = resolveAuthenticatedUserIdentity(user);
@@ -280,7 +286,11 @@ export default function CajaView({
   const [sesionesAbiertas, setSesionesAbiertas] = useState([]);
   const [selectedSesion, setSelectedSesion] = useState('');
   const [finalizarOpen, setFinalizarOpen] = useState(false);
+  const [accountBusy, setAccountBusy] = useState(false);
+  const [accountError, setAccountError] = useState('');
+  const [accountPending, setAccountPending] = useState(() => cuentasAbiertasService.pending());
   const [checkoutCycle, setCheckoutCycle] = useState(0);
+  const [checkoutActionHost, setCheckoutActionHost] = useState(null);
   const checkoutPanelRef = useRef(null);
   const [registrarPagoOpen, setRegistrarPagoOpen] = useState(false);
   const [deliveryCostPreview, setDeliveryCostPreview] = useState(0);
@@ -512,7 +522,7 @@ export default function CajaView({
       setPedidoPendienteOperation(null);
       return true;
     },
-    mutationBlocked: pedidoPendienteComposerGuarded,
+    mutationBlocked: pedidoPendienteComposerGuarded || Boolean(accountPending),
     onMutationBlocked: () => onNotify?.(
       'RESULTADO PENDIENTE',
       'Verifica o recupera el resultado de la operación anterior antes de modificar el pedido.',
@@ -521,6 +531,63 @@ export default function CajaView({
     userId: authenticatedUserId
   });
   composerRef.current = composer;
+
+  useEffect(() => {
+    if (!accountDraft?.id_sucursal || !isSuperAdmin) return;
+    if (Number(composer.selectedSucursalId) !== Number(accountDraft.id_sucursal)) {
+      composer.setSelectedSucursal(String(accountDraft.id_sucursal));
+    }
+  }, [accountDraft?.id_sucursal, composer, isSuperAdmin]);
+
+  const completeAccountOperation = (response) => {
+    setAccountPending(cuentasAbiertasService.pending());
+    composer.resetComposer({ preserveSucursal: true, preserveSession: true, force: true });
+    setFinalizarOpen(false);
+    onNotify?.('CUENTA ACTUALIZADA', `Cuenta #${response.id_cuenta_abierta} · pedido #${response.id_pedido} confirmado.`, 'success');
+    onAccountCompleted?.(response);
+  };
+
+  const submitAccountConsumption = async (reference) => {
+    if (!accountDraft || accountBusy || accountPending || !composer.validateComplementosForPending()) return;
+    setAccountBusy(true);
+    setAccountError('');
+    try {
+      const raw = composer.buildPedidoPendientePayload({
+        contacto: {}, contexto: { canal: 'LOCAL', modalidad: 'CONSUMO_LOCAL' },
+        pagoPendiente: { motivo: 'CLIENTE_EN_LOCAL' }, delivery: null
+      });
+      const { delivery: _delivery, cuenta_dividida: _division, ...payload } = raw;
+      if (Number(payload.id_sucursal) !== Number(accountDraft.id_sucursal)) {
+        throw new Error('Selecciona la sucursal de la cuenta antes de continuar.');
+      }
+      assertValidCajaSession(payload);
+      const response = accountDraft.operation === 'ABRIR'
+        ? await cuentasAbiertasService.open({ idUsuario: authenticatedUserId, payload: { ...payload, referencia: reference || null } })
+        : await cuentasAbiertasService.add({ idUsuario: authenticatedUserId,
+          idCuenta: accountDraft.account.id_cuenta_abierta,
+          payload: { ...payload, version: accountDraft.account.version } });
+      completeAccountOperation(response);
+    } catch (error) {
+      setAccountPending(cuentasAbiertasService.pending());
+      setAccountError(error?.code === 'RETRY_SAME_KEY'
+        ? 'Resultado incierto. Recupera esta operación con la misma clave.'
+        : error?.message || 'No se pudo guardar el consumo.');
+    } finally { setAccountBusy(false); }
+  };
+
+  const recoverAccountOperation = async () => {
+    if (accountBusy) return;
+    setAccountBusy(true);
+    setAccountError('');
+    try {
+      const response = await cuentasAbiertasService.recover({
+        idUsuario: authenticatedUserId, idSucursal: accountPending?.idSucursal
+      });
+      if (response) completeAccountOperation(response);
+    } catch (error) {
+      setAccountError(error?.message || 'La operación sigue sin confirmarse. Conserva la clave original.');
+    } finally { setAccountBusy(false); }
+  };
 
   useEffect(() => {
     if (composer.cart.length === 0) return undefined;
@@ -534,6 +601,16 @@ export default function CajaView({
   }, [composer.cart.length]);
   const effectiveCajaSession = cajaSesionActiva || bootstrapSesionCaja;
   const selectedFinancialSucursalId = toPositiveId(composer.selectedSucursalId || composer.selectedSucursal);
+  const checkoutScopeRef = useRef(null);
+  useEffect(() => {
+    const scopeKey = `${cajaUserKey}:${selectedFinancialSucursalId || 'none'}`;
+    if (checkoutScopeRef.current && checkoutScopeRef.current !== scopeKey) {
+      setFinalizarOpen(false);
+      setCheckoutCycle((current) => current + 1);
+      setDeliveryCostPreview(0);
+    }
+    checkoutScopeRef.current = scopeKey;
+  }, [cajaUserKey, selectedFinancialSucursalId]);
   const hasValidCajaSession = Boolean(
     toPositiveId(effectiveCajaSession?.id_sesion_caja)
     && selectedFinancialSucursalId
@@ -1393,6 +1470,7 @@ export default function CajaView({
       // El pedido confirmado no vuelve a error por una limpieza local del formulario.
     }
     setFinalizarOpen(false);
+    setCheckoutCycle((current) => current + 1);
     setDeliveryCostPreview(0);
     dispatchPedidoPendientePostCreationTasks([
       { name: 'summary', run: () => loadPendientesSummary() }
@@ -1832,11 +1910,7 @@ export default function CajaView({
     setRegistrarPagoOpen(true);
   };
   const handleFinancialSubmit = (event) => {
-    if (!requireCajaSessionForFinancialOperation()) {
-      event.preventDefault();
-      return;
-    }
-    composer.handleSubmit(event);
+    event.preventDefault();
   };
 
   useEffect(() => {
@@ -2039,6 +2113,12 @@ export default function CajaView({
               </div>
             )}
           </div>
+          {accountDraft ? <div className="cuenta-consumo-banner" role="status">
+          <strong>{accountDraft.operation === 'ABRIR' ? 'Nueva cuenta' : `Cuenta #${accountDraft.account.id_cuenta_abierta}`}</strong>
+          <span>{accountDraft.operation === 'ABRIR' ? 'El primer consumo abrirá la cuenta.'
+            : `${accountDraft.account.referencia || 'Sin referencia'} · ${composer.formatCurrency(accountDraft.account.monto_pendiente)} acumulado · versión ${accountDraft.account.version}`}</span>
+          <button type="button" onClick={onExitAccount}>Volver a Pedidos</button>
+          </div> : null}
         </section>
         <form className="ventas-create-modal__body ventas-caja__body ventas-caja-layout" onSubmit={handleFinancialSubmit}>
           <VentaComposerCatalog
@@ -2051,6 +2131,17 @@ export default function CajaView({
             catalogErrors={catalogErrors}
             onRetry={retryActiveCatalog}
           />
+          {accountDraft && finalizarOpen ? <CuentaConsumoCheckout
+            composer={composer}
+            accountDraft={accountDraft}
+            busy={accountBusy}
+            error={accountError}
+            pending={accountPending}
+            onSubmit={submitAccountConsumption}
+            onRecover={recoverAccountOperation}
+            onClose={() => setFinalizarOpen(false)}
+            onExitAccount={onExitAccount}
+          /> : null}
           <VentaComposerSummary
             composer={composer}
             saving={saving}
@@ -2061,12 +2152,15 @@ export default function CajaView({
             onOpenRegistrarPago={openRegistrarPagoModal}
             checkoutOpen={finalizarOpen}
             variant="side"
+            accountMode={Boolean(accountDraft)}
+            onActionHostChange={setCheckoutActionHost}
           />
         </form>
-        <VentaFinalizarOperacionModal
+        {!accountDraft ? <VentaFinalizarOperacionModal
           key={checkoutCycle}
           open={finalizarOpen}
           inline
+          checkoutActionHost={checkoutActionHost}
           panelRef={checkoutPanelRef}
           blocked={pedidoPendienteComposerGuarded || composer.mutationBlocked}
           composer={composer}
@@ -2088,7 +2182,7 @@ export default function CajaView({
           pendingContextLoading={pendingOrderContextState.loading}
           pendingContextMessage={pendingOrderContextState.message}
           onNotify={onNotify}
-        />
+        /> : null}
         <button
           type="button"
           className={`ventas-caja-mobile-cart-bar ${composer.cart.length > 0 ? 'has-items' : 'is-empty'}`}
@@ -2133,6 +2227,7 @@ export default function CajaView({
               onOpenRegistrarPago={openRegistrarPagoModal}
               checkoutOpen={finalizarOpen}
               variant="sheet"
+              accountMode={Boolean(accountDraft)}
               onClose={() => setCartSheetOpen(false)}
             />
           </div>
