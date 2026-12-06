@@ -6,6 +6,12 @@ import {
   normalizeSelectedSauces
 } from './publicMenuItemConfig.js';
 
+const WITHDRAWN_ITEM_REASONS = new Set([
+  'ITEM_INACTIVO',
+  'RECETA_INACTIVA',
+  'RECETA_SIN_ASIGNACION_SUCURSAL'
+]);
+
 export const toMoney = (value) => {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return 0;
@@ -72,11 +78,11 @@ export const buildCartLine = ({ product, quantity = 1, extras = [], salsasPorUni
   const normalizedNote = normalizeLineNote(nota, 100);
   const normalizedExtras = normalizeSelectedExtras(product, extras);
   const normalizedSauces = normalizeSelectedSauces(salsasPorUnidad);
-  const extrasAmountPerUnit = normalizedExtras.reduce(
+  const extrasAmountPerUnit = toMoney(normalizedExtras.reduce(
     (sum, extra) => sum + Number(extra?.precio_adicional || 0),
     0
-  );
-  const precioBase = toMoney(product?.precio?.final || 0);
+  ));
+  const precioBase = Number(product?.precio?.final || 0);
   const precioUnitario = toMoney(precioBase + extrasAmountPerUnit);
   const subtotal = toMoney(precioUnitario * safeQuantity);
   const configSignature = buildConfigSignature({
@@ -134,17 +140,33 @@ export const restoreCartItems = (items) => {
 
 export const reconcileCartItems = (items, products) => {
   const byId = new Map(products.map((product) => [Number(product.id_detalle_menu), product]));
-  const changes = { prices: false, unavailable: false, extras: false, sauces: false };
+  const changes = {
+    prices: false, withdrawn: false, unavailable: false, quantities: false,
+    extras: false, sauces: false, sauceReview: false
+  };
   const nextItems = [];
+  const configurations = new Map();
 
   for (const line of items) {
     const product = byId.get(line.id_detalle_menu);
-    const price = product?.precio?.final;
-    if (!product?.disponibilidad?.available || price === null || price === '' ||
-        !Number.isFinite(Number(price)) || Number(price) < 0 ||
+    const availability = product?.disponibilidad;
+    const withdrawn = availability?.available === false &&
+      (!availability.reasonCode || WITHDRAWN_ITEM_REASONS.has(availability.reasonCode));
+    if (!product || withdrawn ||
         product.tipo_item !== line.tipo_item ||
         (line.id_item_origen && Number(product.id_item_base) !== line.id_item_origen)) {
+      changes.withdrawn = true;
+      continue;
+    }
+    if (!availability?.available || !Number.isFinite(Number(product.precio?.final)) ||
+        Number(product.precio?.final) <= 0) {
       changes.unavailable = true;
+      nextItems.push({ ...line, nombre: product.nombre });
+      continue;
+    }
+    if (!Number.isSafeInteger(line.cantidad) || line.cantidad <= 0) {
+      changes.quantities = true;
+      nextItems.push(line);
       continue;
     }
 
@@ -155,10 +177,14 @@ export const reconcileCartItems = (items, products) => {
     }
 
     const saucesById = new Map(getItemAllowedSauces(product).map((sauce) => [sauce.id_salsa, sauce]));
-    const sauceCount = calculateRequiredSauces(product, line.cantidad);
-    if (line.salsas_por_unidad.some(({ id_salsa }) => !saucesById.get(id_salsa)?.disponible) ||
-        (sauceCount > 0 && countSelectedSauces(line.salsas_por_unidad) !== sauceCount)) {
+    if (line.salsas_por_unidad.some(({ id_salsa }) => saucesById.get(id_salsa)?.disponible === false)) {
       changes.sauces = true;
+      continue;
+    }
+    if (line.salsas_por_unidad.some(({ id_salsa, cantidad }) => !saucesById.has(id_salsa) ||
+        !Number.isSafeInteger(cantidad) || cantidad <= 0)) {
+      changes.sauceReview = true;
+      nextItems.push({ ...line, nombre: product.nombre });
       continue;
     }
 
@@ -178,14 +204,30 @@ export const reconcileCartItems = (items, products) => {
         )?.precio_adicional)) {
       changes.prices = true;
     }
+    const group = configurations.get(nextLine.line_key);
+    if (group) group.quantity += nextLine.cantidad;
+    else configurations.set(nextLine.line_key, { product, quantity: nextLine.cantidad, sauces: nextLine.salsas_por_unidad });
     nextItems.push({ ...nextLine, line_key: line.line_key });
+  }
+
+  // El backend agrupa líneas con la misma configuración antes de validar la cantidad de salsas.
+  for (const { product, quantity, sauces } of configurations.values()) {
+    if (!Number.isSafeInteger(quantity)) {
+      changes.quantities = true;
+      continue;
+    }
+    const required = calculateRequiredSauces(product, quantity);
+    if (required > 0 && countSelectedSauces(sauces) !== required) changes.sauceReview = true;
   }
 
   const messages = [
     changes.prices && 'Actualizamos los precios de tu carrito.',
-    changes.unavailable && 'Retiramos productos agotados o que ya no están en el menú.',
+    changes.withdrawn && 'Retiramos productos agotados o que ya no están en el menú.',
+    changes.unavailable && 'Hay productos temporalmente no disponibles. Puedes quitarlos o intentar de nuevo.',
+    changes.quantities && 'Revisa las cantidades de tu carrito antes de confirmar.',
     changes.extras && 'Retiramos productos con extras que ya no están disponibles. Puedes configurarlos de nuevo.',
-    changes.sauces && 'Retiramos productos con salsas que cambiaron. Vuelve a configurarlos.'
+    changes.sauces && 'Retiramos productos con salsas que cambiaron. Vuelve a configurarlos.',
+    changes.sauceReview && 'Revisa las salsas y las cantidades de tu carrito antes de confirmar.'
   ].filter(Boolean);
 
   return {

@@ -4,8 +4,11 @@ import test from 'node:test';
 import { chromium, devices, expect, webkit } from '@playwright/test';
 import { createServer } from 'vite';
 import { isDefinitivePublicOrderRejection } from '../utils/publicMenuApiError.js';
+import { PUBLIC_MENU_CATALOG_REFRESH_EVENT } from '../utils/publicMenuCatalogRefresh.js';
+import { buildCartLine, reconcileCartItems } from '../utils/publicMenuCartItems.js';
 
 const DRAFT_KEY = 'public-menu-draft-v2';
+const PICKUP_CATALOG_KEY = 'pm_catalog_snapshot::1::pickup';
 const JOURNAL_PREFIX = 'public-menu-order-v1:';
 const CSRF = 'a'.repeat(64);
 const BRANCH_A = 'Sucursal Norte';
@@ -13,6 +16,7 @@ const BRANCH_B = 'Sucursal Sur';
 const SIMPLE = 'Papas Norte';
 const SOUTH = 'Papas Sur';
 const CONFIGURED = 'Tacos Birria';
+const DRINK = 'ADRENALINA PEQUENA';
 const NOTE = 'nota de prueba privada';
 const ADDRESS = 'dirección sintética';
 const REFERENCE = 'referencia sintética';
@@ -62,6 +66,8 @@ const testApi = () => ({
     ],
     2: [item(21, SOUTH, 110)]
   },
+  catalogResponses: new Map(),
+  catalogRequests: [],
   creates: [],
   recoveries: [],
   closures: [],
@@ -103,6 +109,10 @@ const addSimple = async (page, name = SIMPLE) => {
 };
 
 const readDraft = (page) => page.evaluate((key) => JSON.parse(sessionStorage.getItem(key)), DRAFT_KEY);
+const readCatalogCache = (page) => page.evaluate((key) => [
+  sessionStorage.getItem(key),
+  localStorage.getItem(key)
+], PICKUP_CATALOG_KEY);
 const readJournal = (page) => page.evaluate((prefix) => {
   const key = Object.keys(localStorage).find((entry) => entry.startsWith(prefix));
   return key ? JSON.parse(localStorage.getItem(key)) : null;
@@ -117,6 +127,35 @@ const selectBranch = async (page, current, next) => {
   await page.getByRole('menu', { name: 'Sucursales disponibles' }).getByRole('button', { name: next }).click();
   await expect(page.getByRole('button', { name: 'Sucursal: ' + next })).toBeVisible();
 };
+
+const holdNextCatalog = (api, branchId = 1) => {
+  const gate = Promise.withResolvers();
+  let started = false;
+  api.catalogResponses.set(branchId, async ({ ok, data }) => {
+    api.catalogResponses.delete(branchId);
+    const snapshot = structuredClone(data);
+    started = true;
+    await gate.promise;
+    return ok(snapshot);
+  });
+  return { started: () => started, release: gate.resolve };
+};
+
+const startCatalogRead = (page, name, forceRefresh = true) => page.evaluate(async (args) => {
+  const { publicMenuBootstrapService } = await import('/src/modules/public-menu/services/publicMenuBootstrapService.js');
+  window[args.name] = publicMenuBootstrapService.getCatalog({
+    idSucursal: 1, orderType: 'pickup', forceRefresh: args.forceRefresh
+  }).then(
+    ({ items }) => ({ price: items[0].precio.final }),
+    (error) => ({ error: error.message })
+  );
+}, { name, forceRefresh });
+
+const readCatalogResult = (page, name) => page.evaluate((key) => window[key], name);
+
+const signalCatalogRefresh = (page) => page.evaluate((eventName) => {
+  window.dispatchEvent(new CustomEvent(eventName, { detail: { branchId: 1 } }));
+}, PUBLIC_MENU_CATALOG_REFRESH_EVENT);
 
 const addConfigured = async (page) => {
   await selectCategory(page);
@@ -152,6 +191,25 @@ test('solo los rechazos definitivos documentados permiten liberar un intento de 
     assert.equal(isDefinitivePublicOrderRejection(rejection(status, code)), false);
   }
   assert.equal(isDefinitivePublicOrderRejection({ status: 400, code: 'PUBLIC_MENU_VALIDATION_ERROR' }), false);
+});
+
+test('la reconciliación valida las cantidades y salsas de las líneas que agrupa el backend', () => {
+  const product = {
+    ...item(23, '6 alitas', 10.125),
+    extras_opciones: [{ id_extra: 'bacon', precio_adicional: 0.1 }],
+    salsas_permitidas: [{ id_salsa: 4, disponible: true }]
+  };
+  const line = buildCartLine({
+    product, extras: [{ id_extra: 'bacon' }], salsasPorUnidad: [{ id_salsa: 4, cantidad: 1 }]
+  });
+  assert.equal(line.precio_unitario, 10.22);
+  const duplicates = [line, { ...line, line_key: 'restaurada' }];
+  const merged = reconcileCartItems(duplicates, [product]);
+  assert.equal(merged.items.length, 2);
+  assert.match(merged.messages.join(' '), /Revisa las salsas y las cantidades/);
+  const fractional = reconcileCartItems([{ ...line, cantidad: 1.5 }], [product]);
+  assert.equal(fractional.items[0].cantidad, 1.5);
+  assert.match(fractional.messages.join(' '), /Revisa las cantidades/);
 });
 
 test('Carrito público en navegador con StrictMode y API simulada', { timeout: 240_000 }, async (t) => {
@@ -203,7 +261,21 @@ test('Carrito público en navegador con StrictMode y API simulada', { timeout: 2
           return ok({});
         case '/api/public-menu/catalogo': {
           const branchId = Number(url.searchParams.get('id_sucursal'));
-          return ok({ menu: { id_sucursal: branchId }, items: api.catalog[branchId] || [] });
+          const orderType = url.searchParams.get('tipo_pedido');
+          api.catalogRequests.push({
+            branchId, orderType, refresh: url.searchParams.get('_refresh'), timestamp: url.searchParams.get('_ts'),
+            confirmation: url.searchParams.get('confirmacion')
+          });
+          const items = api.catalog[branchId] || [];
+          const disponibles = items.filter((item) => item.disponibilidad.available).length;
+          const data = {
+            menu: { id_menu: 100 + branchId, id_menu_vigente: branchId, id_sucursal: branchId },
+            tipo_pedido: orderType,
+            stats: { total: items.length, disponibles, agotados: items.length - disponibles },
+            items
+          };
+          const respond = api.catalogResponses.get(branchId);
+          return respond ? respond({ route, ok, data }) : ok(data);
         }
         case '/api/public-menu/pedidos': {
           assert.equal(method, 'POST');
@@ -217,7 +289,12 @@ test('Carrito público en navegador con StrictMode y API simulada', { timeout: 2
           if (rejection === 'timeout') return route.abort('timedout');
           if (rejection) {
             const { status, code } = rejection;
-            return json({ ok: false, code, request_id: 'pm-fixture-rejection', message: 'Pedido rechazado' }, status);
+            if (rejection.reviewReason) api.closed.add(payload.idempotency_key);
+            if (rejection.priceAfter !== undefined) api.catalog[1][0].precio.final = rejection.priceAfter;
+            return json({
+              ok: false, code, request_id: 'pm-fixture-rejection', message: 'Pedido rechazado',
+              ...(rejection.reviewReason ? { review_reason: rejection.reviewReason } : {})
+            }, status);
           }
           const order = {
             id_pedido: 501, numero_ticket: 'VTA-00501',
@@ -311,6 +388,373 @@ test('Carrito público en navegador con StrictMode y API simulada', { timeout: 2
     await expect(cart.getByText(SIMPLE)).toBeVisible();
     assert.deepEqual(await readDraft(page), before);
     assert.equal(api.creates.length, 0);
+  });
+
+  for (const authenticated of [false, true]) {
+    const session = authenticated ? 'cliente autenticado' : 'invitado';
+    await t.test('F5 conserva el carrito de ' + session + ' hasta recuperar el menú vigente', async (sub) => {
+      const { page, api } = await open(sub, authenticated);
+      api.catalog[1] = [{ ...item(49, DRINK, 45), tipo_item: 'PRODUCTO', id_item_base: 35 }];
+      await setupPage(page, origin);
+      await addSimple(page, DRINK);
+      const before = await readDraft(page);
+      const cache = await readCatalogCache(page);
+      assert.equal(before.owner === 'guest', !authenticated);
+      assert.equal(before.lines[0].cantidad, 1);
+      assert.ok(cache.every(Boolean));
+
+      api.catalogResponses.set(1, ({ ok, data }) => ok({
+        ...data, menu: null, stats: { total: 0, disponibles: 0, agotados: 0 }, items: []
+      }));
+      await page.reload();
+      await expect(page.getByRole('heading', { name: 'Catálogo sin verificar' })).toBeVisible();
+      const cart = await openCart(page);
+      await expect(cart.getByText('Producto guardado', { exact: true })).toBeVisible();
+      await expect(cart.getByRole('button', { name: 'Catálogo sin verificar' })).toBeDisabled();
+      assert.deepEqual(await readDraft(page), before);
+      assert.deepEqual(await readCatalogCache(page), cache);
+      await cart.getByRole('button', { name: 'Cerrar carrito' }).click();
+
+      api.catalogResponses.delete(1);
+      await page.getByRole('button', { name: 'Reintentar', exact: true }).click();
+      const restored = await openCart(page);
+      await expect(restored.getByText(DRINK, { exact: true })).toBeVisible();
+      await expect(restored.getByRole('button', { name: 'Confirmar pedido' })).toBeEnabled();
+      assert.deepEqual(await readDraft(page), before);
+      assert.equal(api.creates.length, 0);
+    });
+  }
+
+  const unverifiableCatalogs = [
+    ['error de conexión', ({ route }) => route.abort('connectionreset')],
+    ['menú de otra sucursal', ({ ok, data }) => ok({ ...data, menu: { ...data.menu, id_sucursal: 2 } })],
+    ['menú sin sucursal', ({ ok, data }) => ok({ ...data, menu: { id_menu: data.menu.id_menu } })],
+    ['disponibilidad incompleta', ({ ok, data }) => ok({
+      ...data,
+      items: data.items.map((item) => ({ ...item, disponibilidad: {} }))
+    })]
+  ];
+  for (const [reason, respond] of unverifiableCatalogs) {
+    await t.test('confirmación bloqueada y borrador intacto ante ' + reason, async (sub) => {
+      const { page, api } = await open(sub);
+      await setupPage(page, origin);
+      await addSimple(page);
+      const before = await readDraft(page);
+      const cache = await readCatalogCache(page);
+      const cart = await openCart(page);
+
+      api.catalogResponses.set(1, respond);
+      await cart.getByRole('button', { name: 'Confirmar pedido' }).click();
+      await expect(page.getByText('No pudimos verificar el menú. Intenta nuevamente.')).toBeVisible();
+      await expect(cart.getByRole('button', { name: 'Catálogo sin verificar' })).toBeDisabled();
+      assert.deepEqual(await readDraft(page), before);
+      assert.deepEqual(await readCatalogCache(page), cache);
+      assert.equal(await readJournal(page), null);
+      assert.equal(api.creates.length, 0);
+    });
+  }
+
+  await t.test('un catálogo vacío con menú vigente retira los productos que ya no están publicados', async (sub) => {
+    const { page, api } = await open(sub, false);
+    await setupPage(page, origin);
+    await addSimple(page);
+    const before = await readDraft(page);
+    assert.equal(before.lines.length, 1);
+
+    api.catalog[1] = [];
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Menu no disponible' })).toBeVisible();
+    await expect.poll(() => readDraft(page)).toEqual({ ...before, lines: [] });
+    assert.equal(api.creates.length, 0);
+  });
+
+  await t.test('la respuesta tardía de otra sucursal conserva el carrito de la sucursal seleccionada', async (sub) => {
+    const { page, api } = await open(sub);
+    await setupPage(page, origin);
+    await addSimple(page);
+    const pending = Promise.withResolvers();
+    api.catalogResponses.set(1, async ({ ok, data }) => {
+      await pending.promise;
+      return ok(data);
+    });
+
+    try {
+      const requestingNorth = page.waitForRequest((request) => {
+        const url = new URL(request.url());
+        return url.pathname === '/api/public-menu/catalogo' && url.searchParams.get('id_sucursal') === '1';
+      });
+      await page.evaluate((eventName) => {
+        window.dispatchEvent(new CustomEvent(eventName, { detail: { branchId: 1 } }));
+      }, PUBLIC_MENU_CATALOG_REFRESH_EVENT);
+      const north = await requestingNorth;
+      await selectBranch(page, BRANCH_A, BRANCH_B);
+      await addSimple(page, SOUTH);
+      const south = await readDraft(page);
+      assert.equal(south.branchId, 2);
+      assert.equal(south.orderType, 'pickup');
+      assert.deepEqual(south.lines.map(({ id_detalle_menu }) => id_detalle_menu), [21]);
+
+      const receivingNorth = page.waitForResponse((response) => response.url() === north.url());
+      pending.resolve();
+      const late = await receivingNorth;
+      assert.equal(late.status(), 200);
+      assert.equal(await late.finished(), null);
+      const cart = await openCart(page);
+      await expect(cart.getByText(SOUTH, { exact: true })).toBeVisible();
+      await expect(cart.getByRole('button', { name: 'Confirmar pedido' })).toBeEnabled();
+      assert.deepEqual(await readDraft(page), south);
+      assert.equal(api.creates.length, 0);
+    } finally {
+      pending.resolve();
+    }
+  });
+
+  await t.test('confirmar solicita un GET propio y detecta el precio nuevo con un GET anterior retenido', async (sub) => {
+    const { page, api } = await open(sub);
+    await setupPage(page, origin);
+    await addSimple(page);
+    const cart = await openCart(page);
+    const previous = holdNextCatalog(api);
+    try {
+      await startCatalogRead(page, 'olderCatalog');
+      await expect.poll(previous.started).toBe(true);
+      const requestCount = api.catalogRequests.length;
+      api.catalog[1][0].precio.final = 85;
+      await cart.getByRole('button', { name: 'Confirmar pedido' }).click();
+      await expect(page.getByText(/actualizamos los precios/i)).toBeVisible();
+      assert.equal(api.catalogRequests.length, requestCount + 1);
+      assert.notEqual(api.catalogRequests.at(-1).refresh, api.catalogRequests.at(-2).refresh);
+      assert.equal(api.catalogRequests.at(-2).confirmation, null);
+      assert.equal(api.catalogRequests.at(-1).confirmation, '1');
+      assert.match(api.catalogRequests.at(-1).timestamp, /^\d+$/);
+      assert.equal((await readDraft(page)).lines[0].precio_unitario, 85);
+      assert.equal(api.creates.length, 0);
+
+      previous.release();
+      assert.match((await readCatalogResult(page, 'olderCatalog')).error, /consulta de catálogo más reciente/);
+      await startCatalogRead(page, 'acceptedCatalog', false);
+      assert.deepEqual(await readCatalogResult(page, 'acceptedCatalog'), { price: 85 });
+      assert.equal(api.catalogRequests.length, requestCount + 1);
+    } finally {
+      previous.release();
+    }
+  });
+
+  await t.test('terminar el GET anterior primero conserva la nueva petición en vuelo', async (sub) => {
+    const { page, api } = await open(sub);
+    await setupPage(page, origin);
+    await addSimple(page);
+    const earlier = holdNextCatalog(api);
+    let newer;
+    try {
+      await startCatalogRead(page, 'earlierCatalog');
+      await expect.poll(earlier.started).toBe(true);
+      api.catalog[1][0].precio.final = 75;
+      newer = holdNextCatalog(api);
+      await startCatalogRead(page, 'newerCatalog');
+      await expect.poll(newer.started).toBe(true);
+      const requestCount = api.catalogRequests.length;
+
+      earlier.release();
+      assert.match((await readCatalogResult(page, 'earlierCatalog')).error, /consulta de catálogo más reciente/);
+      await startCatalogRead(page, 'joinedCatalog', false);
+      newer.release();
+      assert.deepEqual(await readCatalogResult(page, 'newerCatalog'), { price: 75 });
+      assert.deepEqual(await readCatalogResult(page, 'joinedCatalog'), { price: 75 });
+      assert.equal(api.catalogRequests.length, requestCount);
+    } finally {
+      earlier.release();
+      newer?.release();
+    }
+  });
+
+  await t.test('una respuesta tardía o con la modalidad equivocada preserva el carrito de delivery', async (sub) => {
+    const { page, api } = await open(sub);
+    await setupPage(page, origin);
+    await addSimple(page);
+    api.catalog[1][0].precio.final = 18;
+    const pickup = holdNextCatalog(api);
+    try {
+      await signalCatalogRefresh(page);
+      await expect.poll(pickup.started).toBe(true);
+      const earlier = api.catalogRequests.at(-1);
+      assert.equal(earlier.orderType, 'pickup');
+
+      api.catalog[1][0].precio.final = 72;
+      await page.getByRole('button', { name: 'Tipo de pedido: Retiro en local' }).click();
+      await page.getByRole('menu', { name: 'Tipos de pedido' }).getByRole('button', { name: 'Delivery' }).click();
+      await expect(page.getByRole('button', { name: 'Tipo de pedido: Delivery' })).toBeVisible();
+      await expect.poll(async () => (await readDraft(page)).lines[0]?.precio_unitario).toBe(72);
+      const delivery = await readDraft(page);
+      assert.equal(delivery.orderType, 'delivery');
+
+      const oldResponse = page.waitForResponse((response) =>
+        new URL(response.url()).searchParams.get('_refresh') === earlier.refresh);
+      pickup.release();
+      assert.equal(await (await oldResponse).finished(), null);
+      const cart = await openCart(page);
+      await expect(cart.getByText('L 72.00', { exact: true }).first()).toBeVisible();
+      assert.deepEqual(await readDraft(page), delivery);
+      await cart.getByRole('button', { name: 'Cerrar carrito' }).click();
+
+      api.catalogResponses.set(1, ({ ok, data }) => ok({ ...data, tipo_pedido: 'pickup', items: [],
+        stats: { total: 0, disponibles: 0, agotados: 0 } }));
+      await signalCatalogRefresh(page);
+      await expect(page.getByRole('heading', { name: 'Catálogo sin verificar' })).toBeVisible();
+      await expect((await openCart(page)).getByRole('button', { name: 'Catálogo sin verificar' })).toBeDisabled();
+      assert.deepEqual(await readDraft(page), delivery);
+      assert.equal(api.creates.length, 0);
+    } finally {
+      pickup.release();
+    }
+  });
+
+  await t.test('un menú vigente diferente exige revisar el carrito aunque los precios coincidan', async (sub) => {
+    const { page, api } = await open(sub);
+    await setupPage(page, origin);
+    await addSimple(page);
+    const cart = await openCart(page);
+    api.catalogResponses.set(1, ({ ok, data }) => ok({ ...data, menu: { ...data.menu, id_menu_vigente: 120 } }));
+    const confirm = cart.getByRole('button', { name: 'Confirmar pedido' });
+    await confirm.click();
+    await expect(page.getByText('El menú cambió. Revisa tu carrito antes de confirmar.')).toBeVisible();
+    assert.equal(api.creates.length, 0);
+    await confirm.click();
+    await expect(page.getByRole('heading', { name: 'Tu orden fue enviada correctamente' })).toBeVisible();
+    assert.equal(api.creates.length, 1);
+  });
+
+  await t.test('falta temporal de insumos y precio cero bloquean el POST y conservan el borrador', async (sub) => {
+    const { page, api } = await open(sub);
+    await setupPage(page, origin);
+    await addSimple(page);
+    const before = await readDraft(page);
+    api.catalog[1][0].disponibilidad = { available: false, reasonCode: 'INSUMOS_INSUFICIENTES' };
+    await page.reload();
+    await expect(page.getByText(/productos temporalmente no disponibles/i)).toBeVisible();
+    const cart = await openCart(page);
+    await expect(cart.getByText(SIMPLE, { exact: true })).toBeVisible();
+    assert.deepEqual(await readDraft(page), before);
+    const confirm = cart.getByRole('button', { name: 'Confirmar pedido' });
+    await confirm.click();
+    await expect(confirm).toBeEnabled();
+    assert.deepEqual(await readDraft(page), before);
+    assert.equal(api.creates.length, 0);
+
+    api.catalog[1][0].disponibilidad = { available: true };
+    api.catalog[1][0].precio.final = 0;
+    await confirm.click();
+    await expect(confirm).toBeEnabled();
+    assert.deepEqual(await readDraft(page), before);
+    assert.equal(api.creates.length, 0);
+
+    api.catalog[1][0].precio.final = 50;
+    await confirm.click();
+    await expect(page.getByRole('heading', { name: 'Tu orden fue enviada correctamente' })).toBeVisible();
+    assert.equal(api.creates.length, 1);
+  });
+
+  await t.test('invalidar el catálogo mientras se reserva la llave impide el despacho', async (sub) => {
+    const { page, api } = await open(sub);
+    await setupPage(page, origin);
+    await addSimple(page);
+    const cart = await openCart(page);
+    await page.evaluate(async () => {
+      const { resolvePublicMenuIdentity } = await import('/src/modules/public-menu/utils/publicMenuStorage.js');
+      const { accountKey } = await resolvePublicMenuIdentity(1, 'sesion-sintetica-A');
+      const entered = Promise.withResolvers();
+      const gate = Promise.withResolvers();
+      window.heldOrderLock = { accountKey, release: gate.resolve };
+      void navigator.locks.request(accountKey, () => {
+        entered.resolve();
+        return gate.promise;
+      });
+      await entered.promise;
+    });
+    try {
+      await cart.getByRole('button', { name: 'Confirmar pedido' }).click();
+      await expect.poll(() => page.evaluate(async () =>
+        (await navigator.locks.query()).pending.some(({ name }) => name === window.heldOrderLock.accountKey)
+      )).toBe(true);
+      api.catalog[1][0].precio.final = 85;
+      await startCatalogRead(page, 'catalogDuringReservation');
+      assert.deepEqual(await readCatalogResult(page, 'catalogDuringReservation'), { price: 85 });
+      await page.evaluate(() => window.heldOrderLock.release());
+      await expect(page.getByText('El catálogo o el carrito cambió. Revísalo antes de confirmar.')).toBeVisible();
+      await expect.poll(async () => (await readJournal(page))?.pending ?? null).toBeNull();
+      assert.equal((await readDraft(page)).lines[0]?.precio_unitario, 50);
+      assert.equal(api.creates.length, 0);
+
+      await cart.getByRole('button', { name: 'Confirmar pedido' }).click();
+      await expect(page.getByText(/actualizamos los precios/i)).toBeVisible();
+      assert.equal((await readDraft(page)).lines[0]?.precio_unitario, 85);
+      assert.equal(api.creates.length, 0);
+    } finally {
+      await page.evaluate(() => window.heldOrderLock.release());
+    }
+  });
+
+  await t.test('la verificación anterior al cierre de sesión queda invalidada antes de reservar', async (sub) => {
+    const { page, api } = await open(sub);
+    await setupPage(page, origin);
+    await addSimple(page);
+    const cart = await openCart(page);
+    const validating = holdNextCatalog(api);
+    try {
+      await cart.getByRole('button', { name: 'Confirmar pedido' }).click();
+      await expect.poll(validating.started).toBe(true);
+      const earlier = api.catalogRequests.at(-1);
+      api.user = null;
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('auth:logout')));
+      await expect(page.getByRole('button', { name: 'Iniciar sesion' })).toBeVisible();
+      await expect.poll(() => readDraft(page)).toMatchObject({ owner: 'guest', lines: [] });
+      const guest = await readDraft(page);
+      const response = page.waitForResponse((response) =>
+        new URL(response.url()).searchParams.get('_refresh') === earlier.refresh);
+      validating.release();
+      assert.equal(await (await response).finished(), null);
+      assert.deepEqual(await readDraft(page), guest);
+      assert.equal(await readJournal(page), null);
+      assert.equal(api.creates.length, 0);
+    } finally {
+      validating.release();
+    }
+  });
+
+  await t.test('delivery envía producto, receta, cantidades, extras, salsas y total recalculados', async (sub) => {
+    const { page, api } = await open(sub);
+    api.catalog[1][0] = { ...item(49, DRINK, 45), tipo_item: 'PRODUCTO', id_item_base: 35, id_producto: 35 };
+    api.catalog[1][1].precio.final = 10.125;
+    api.catalog[1][1].extras_opciones[0].precio_adicional = 0.1;
+    await setupPage(page, origin, { type: /Delivery/ });
+    await addSimple(page, DRINK);
+    let cart = await openCart(page);
+    await cart.getByRole('button', { name: '+', exact: true }).click();
+    await cart.getByRole('button', { name: 'Cerrar carrito' }).click();
+    await addConfigured(page);
+    cart = await openCart(page);
+    await cart.getByRole('button', { name: 'Confirmar pedido' }).click();
+    const delivery = page.getByRole('dialog', { name: /completa tu pedido para delivery/i });
+    await delivery.getByLabel('Direccion de entrega').fill(ADDRESS);
+    await delivery.getByLabel('Referencia de entrega').fill(REFERENCE);
+    await delivery.getByLabel('Referencia o comprobante de transferencia').fill(PROOF);
+    await delivery.getByRole('button', { name: 'Continuar', exact: true }).click();
+
+    await expect(page.getByRole('heading', { name: 'Tu orden fue enviada correctamente' })).toBeVisible();
+    assert.equal(api.creates.length, 1);
+    const payload = api.creates[0];
+    assert.equal(payload.id_sucursal, 1);
+    assert.equal(payload.tipo_pedido, 'delivery');
+    assert.equal(payload.origen, 'public-menu');
+    assert.deepEqual(payload.entrega, { direccion: ADDRESS, referencia: REFERENCE });
+    assert.deepEqual(payload.pago, { metodo: 'transferencia', comprobante_transferencia: PROOF });
+    assert.equal(payload.total, 100.22);
+    assert.deepEqual(payload.items.map(({ id_detalle_menu, tipo_item, id_item_origen, cantidad, precio_unitario, subtotal }) =>
+      [id_detalle_menu, tipo_item, id_item_origen, cantidad, precio_unitario, subtotal]
+    ), [[49, 'PRODUCTO', 35, 2, 45, 90], [12, 'RECETA', 112, 1, 10.22, 10.22]]);
+    assert.deepEqual(payload.items[1].extras, [{ id_extra: 'bacon' }]);
+    assert.deepEqual(payload.items[1].salsas_por_unidad.map(({ id_salsa, cantidad }) => [id_salsa, cantidad]), [[4, 1]]);
+    assert.equal(payload.items[1].nota, NOTE);
   });
 
   await t.test('cambio de sucursal descarta el carrito anterior y guarda solo la nueva sede', async (sub) => {
@@ -579,6 +1023,31 @@ test('Carrito público en navegador con StrictMode y API simulada', { timeout: 2
     await expect(cart.getByRole('button', { name: 'Seguimiento no disponible' })).toBeDisabled();
     assert.equal(api.creates.length, 1);
     assert.equal(api.recoveries.length, 1);
+  });
+
+  await t.test('el rechazo comercial definitivo refresca el precio y espera una nueva confirmación', async (sub) => {
+    const { page, api } = await open(sub);
+    await setupPage(page, origin);
+    await addSimple(page);
+    const cart = await openCart(page);
+    api.createResponses.push({
+      status: 400, code: 'PUBLIC_MENU_BAD_REQUEST', reviewReason: 'TOTAL_CHANGED', priceAfter: 85
+    });
+    await cart.getByRole('button', { name: 'Confirmar pedido' }).click();
+    await expect(page.getByText(/El servidor rechazó el envío/i)).toBeVisible();
+    await expect.poll(async () => (await readDraft(page)).lines[0]?.precio_unitario).toBe(85);
+    assert.equal(api.creates.length, 1);
+    assert.equal(api.creates[0].total, 50);
+    assert.equal(api.catalogRequests.at(-1).confirmation, '1');
+    assert.equal(api.committed.size, 0);
+    assert.equal((await readJournal(page)).pending, null);
+    assert.ok(api.closed.has(api.creates[0].idempotency_key));
+
+    await cart.getByRole('button', { name: 'Confirmar pedido' }).click();
+    await expect(page.getByRole('heading', { name: 'Tu orden fue enviada correctamente' })).toBeVisible();
+    assert.equal(api.creates.length, 2);
+    assert.equal(api.creates[1].total, 85);
+    assert.notEqual(api.creates[1].idempotency_key, api.creates[0].idempotency_key);
   });
 
   await t.test('un rechazo definitivo conserva el carrito y permite un nuevo intento expresamente confirmado', async (sub) => {

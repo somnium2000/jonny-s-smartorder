@@ -421,6 +421,7 @@ const CatalogScreen = () => {
   const {
     products,
     liveCatalog,
+    isCurrentCatalog,
     availableProducts,
     filteredProducts,
     categories,
@@ -554,7 +555,7 @@ const CatalogScreen = () => {
   };
 
   const reconcileWithCatalog = useCallback((catalog, expected) => {
-    if (!catalog || Number(expected.selectedBranch?.id) !== catalog.branchId ||
+    if (!isCurrentCatalog(catalog) || catalog.menu.idSucursal !== Number(expected.selectedBranch?.id) ||
         expected.orderType !== catalog.orderType || expected.orderJournal.pending) return null;
     const result = reconcileCartItems(expected.cartItems, catalog.items);
     if (result.items !== expected.cartItems) {
@@ -564,7 +565,7 @@ const CatalogScreen = () => {
       actions.pushToast({ type: 'info', durationMs: 7000, message: result.messages.join(' ') });
     }
     return result;
-  }, [actions]);
+  }, [actions, isCurrentCatalog]);
 
   useEffect(() => {
     if (confirmingOrder) return;
@@ -657,6 +658,7 @@ const CatalogScreen = () => {
     (orderTrackingUnavailable && 'Seguimiento no disponible') ||
     (state.omittedNotes && 'Revisa las notas de cocina') ||
     (!selectedBranchOpen && (branchStatusKnown ? 'Sucursal cerrada' : 'Verificando sucursal')) ||
+    (!liveCatalog && 'Catálogo sin verificar') ||
     '';
   const orderDisabled = Boolean(orderDisabledReason);
   const transferInfoMessage = useMemo(() => {
@@ -712,7 +714,6 @@ const CatalogScreen = () => {
   const hasVisibleProducts = !isCatalogLanding && filteredProducts.length > 0;
   const hasSelectedCategory = !isCatalogLanding;
   const shouldUseFixedHeader = hasSelectedCategory || detailOpen;
-  const shouldShowSyncWarning = Boolean(syncWarning) && !hasVisibleProducts;
   const [showJonnyExperience, setShowJonnyExperience] = useState(true);
   const preferredHeroDetailIds = useMemo(
     () => resolveHeroSelectionByBranch(heroCarouselConfig, branchId),
@@ -1148,7 +1149,7 @@ const CatalogScreen = () => {
       confirmLockRef.current = true;
       setConfirmingOrder(true);
 
-      const catalog = await reloadCatalog();
+      const catalog = await reloadCatalog({ forConfirmation: true });
       if (!actions.isActive()) return;
       const current = actions.getState();
       if (!catalog) {
@@ -1163,6 +1164,12 @@ const CatalogScreen = () => {
       }
       const result = reconcileWithCatalog(catalog, current);
       if (!result || result.messages.length || !result.items.length) return;
+      if (liveCatalog?.menu &&
+          (liveCatalog.menu.idMenu !== catalog.menu.idMenu ||
+            liveCatalog.menu.idMenuVigente !== catalog.menu.idMenuVigente)) {
+        actions.pushToast({ type: 'info', message: 'El menú cambió. Revisa tu carrito antes de confirmar.' });
+        return;
+      }
 
       const ready = actions.getState();
       const reservation = await actions.reserveOrder(ready);
@@ -1184,6 +1191,14 @@ const CatalogScreen = () => {
       }
 
       const { attempt } = reservation;
+      const dispatchState = actions.getState();
+      if (!isCurrentCatalog(catalog) || dispatchState.cartRevision !== ready.cartRevision ||
+          dispatchState.cartItems !== ready.cartItems ||
+          dispatchState.pickupPaymentMethod !== ready.pickupPaymentMethod ||
+          dispatchState.selectedBranch?.isOpen === false) {
+        actions.pushToast({ type: 'info', message: 'El catálogo o el carrito cambió. Revísalo antes de confirmar.' });
+        return;
+      }
       const payload = {
         ...buildOrderPayload(result.items),
         tipo_pedido: orderType,
@@ -1234,6 +1249,10 @@ const CatalogScreen = () => {
       }
 
       if (rejected) {
+        if (e?.data?.review_reason) {
+          await reloadCatalog({ forConfirmation: true });
+          if (!actions.isActive()) return;
+        }
         actions.pushToast({
           type: 'error',
           message: 'El servidor rechazó el envío. ' + toPublicMenuUiErrorMessage(e, 'Revisa tu carrito antes de volver a confirmar.')
@@ -1434,10 +1453,10 @@ const CatalogScreen = () => {
         </div>
       ) : null}
 
-      {shouldShowSyncWarning ? (
+      {syncWarning ? (
         <StateBlock
           variant="warning"
-          title="Conexion inestable"
+          title="Catálogo sin verificar"
           description={syncWarning}
           actionLabel="Reintentar"
           onAction={() => reloadCatalog()}

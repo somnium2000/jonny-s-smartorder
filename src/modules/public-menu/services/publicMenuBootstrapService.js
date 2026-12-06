@@ -4,6 +4,7 @@ import { API_URL } from '../../../utils/constants';
 
 const CATALOG_CACHE_TTL_MS = 20_000;
 const catalogCache = new Map();
+let catalogRefreshSequence = 0;
 const PUBLIC_ORDER_TYPES = new Set(['dine-in', 'pickup', 'delivery']);
 const CARRUSEL_CONTACT_STORAGE_KEY = 'pm_carrusel_contact_phones_v1';
 const DEFAULT_CARRUSEL_CONTACT_PHONES = Object.freeze({
@@ -16,8 +17,9 @@ const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || '';
 const LEGACY_GOOGLE_IMAGE_RE = /(?:drive\.google\.com|drive\.usercontent\.google\.com|googleusercontent\.com)/i;
 
 const toPositiveIntOrNull = (value) => {
+  if (typeof value !== 'number' && typeof value !== 'string') return null;
   const parsed = Number(value);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
 };
 
 const assertValidBranchId = (idSucursal) => {
@@ -224,6 +226,49 @@ const normalizeMenu = (raw) => ({
   nombreSucursal: raw?.nombre_sucursal || ''
 });
 
+const isCatalogMoney = (price) => {
+  const amount = typeof price === 'string' && price.trim() ? Number(price) : price;
+  return Number.isFinite(amount) && amount >= 0;
+};
+
+const isOptionalCatalogList = (value, validate) =>
+  value === undefined || (Array.isArray(value) && value.every(validate));
+
+const isCatalogExtra = (extra) =>
+  typeof extra?.id_extra === 'string' && Boolean(extra.id_extra.trim()) &&
+  isCatalogMoney(extra.precio_adicional);
+
+const isCatalogSauce = (sauce) =>
+  Boolean(toPositiveIntOrNull(sauce?.id_salsa)) &&
+  (sauce.disponible === undefined || typeof sauce.disponible === 'boolean');
+
+const isCatalogSauceRule = (rule) =>
+  Number.isSafeInteger(rule?.min_unidades) && rule.min_unidades >= 0 &&
+  (rule.max_unidades == null ||
+    (Number.isSafeInteger(rule.max_unidades) && rule.max_unidades >= rule.min_unidades)) &&
+  Number.isSafeInteger(rule.salsas_requeridas) && rule.salsas_requeridas >= 0;
+
+const isCatalogSauceComponent = (component) =>
+  Boolean(toPositiveIntOrNull(component?.id_receta)) &&
+  (component.multiplicador === undefined || Boolean(toPositiveIntOrNull(component.multiplicador))) &&
+  (component.unidades_base === undefined || Boolean(toPositiveIntOrNull(component.unidades_base))) &&
+  isOptionalCatalogList(component.reglas, isCatalogSauceRule) &&
+  isOptionalCatalogList(component.salsas_permitidas, isCatalogSauce);
+
+const isCatalogItemVerifiable = (item) => {
+  const originId = toPositiveIntOrNull(item?.id_item_base);
+  if (!toPositiveIntOrNull(item?.id_detalle_menu) || !originId ||
+      (item.tipo_item !== 'PRODUCTO' && item.tipo_item !== 'RECETA')) return false;
+
+  const relatedId = item.tipo_item === 'PRODUCTO' ? item.id_producto : item.id_receta;
+  const available = item.disponibilidad?.available;
+  return (relatedId == null || toPositiveIntOrNull(relatedId) === originId) &&
+    (available === false || (available === true && isCatalogMoney(item.precio?.final))) &&
+    isOptionalCatalogList(item.extras_opciones, isCatalogExtra) &&
+    isOptionalCatalogList(item.salsas_permitidas, isCatalogSauce) &&
+    isOptionalCatalogList(item.salsas_componentes, isCatalogSauceComponent);
+};
+
 // Normaliza item del catalogo publico con su trazabilidad por id_detalle_menu.
 const normalizeCatalogItem = (raw) => ({
   id_detalle_menu: Number(raw?.id_detalle_menu),
@@ -378,36 +423,57 @@ export const publicMenuBootstrapService = {
     return response?.data ? normalizeMenu(response.data) : null;
   },
 
+  isLatestCatalog({ menu, orderType, items }) {
+    const current = readValidCatalogCache(buildCatalogCacheKey({ idSucursal: menu.idSucursal, orderType }));
+    return Boolean(current && current.items === items);
+  },
+
   // Obtiene catalogo real publicado para sucursal/tipo de pedido.
-  async getCatalog({ idSucursal, orderType, forceRefresh = false }) {
+  async getCatalog({ idSucursal, orderType, forceRefresh = false, forConfirmation = false }) {
     assertValidBranchId(idSucursal);
     const normalizedOrderType = assertValidOrderType(orderType);
 
     const cacheKey = buildCatalogCacheKey({ idSucursal, orderType: normalizedOrderType });
-    const activeRequest = catalogCache.get(cacheKey)?.inFlight;
-    if (activeRequest) return activeRequest;
-
-    if (forceRefresh) catalogCache.delete(cacheKey);
-
-    const cached = forceRefresh ? null : readValidCatalogCache(cacheKey);
-    if (cached) return cached;
+    const refresh = forceRefresh || forConfirmation;
+    if (!refresh) {
+      const activeRequest = catalogCache.get(cacheKey)?.inFlight;
+      if (activeRequest) return activeRequest;
+      const cached = readValidCatalogCache(cacheKey);
+      if (cached) return cached;
+    }
 
     const endpoint = withQueryParams('/api/public-menu/catalogo', {
       id_sucursal: idSucursal,
-      tipo_pedido: normalizedOrderType
+      tipo_pedido: normalizedOrderType,
+      confirmacion: forConfirmation ? 1 : null,
+      _refresh: refresh ? ++catalogRefreshSequence : null
     });
 
-    const requestPromise = (async () => {
-      const response = await apiFetch(endpoint, 'GET', null, { noCache: forceRefresh });
+    const entry = { data: null, expiresAt: 0, inFlight: null };
+    entry.inFlight = (async () => {
+      const response = await apiFetch(endpoint, 'GET', null, { noCache: refresh });
+      if (catalogCache.get(cacheKey) !== entry) {
+        throw new Error('Hay una consulta de catálogo más reciente.');
+      }
       const payload = response?.data;
-      if (!Array.isArray(payload?.items) ||
-          (payload.menu?.id_sucursal && Number(payload.menu.id_sucursal) !== Number(idSucursal))) {
+      const menu = payload?.menu;
+      if (response?.ok === true && menu === null) {
+        throw new Error('Esta sucursal no tiene menú disponible en este momento.');
+      }
+      if (response?.ok !== true || !toPositiveIntOrNull(menu?.id_menu) ||
+          !toPositiveIntOrNull(menu?.id_menu_vigente) ||
+          toPositiveIntOrNull(menu?.id_sucursal) !== Number(idSucursal) ||
+          payload.tipo_pedido !== normalizedOrderType ||
+          !Array.isArray(payload.items) ||
+          (payload.stats?.total != null && Number(payload.stats.total) !== payload.items.length) ||
+          !payload.items.every(isCatalogItemVerifiable) ||
+          new Set(payload.items.map((item) => Number(item.id_detalle_menu))).size !== payload.items.length) {
         throw new Error('No pudimos verificar el catálogo de la sucursal.');
       }
       const items = payload.items.map(normalizeCatalogItem);
 
       const normalizedPayload = {
-        menu: payload?.menu ? normalizeMenu(payload.menu) : null,
+        menu: normalizeMenu(menu),
         stats: payload?.stats || {
           total: items.length,
           disponibles: items.filter((item) => item.disponibilidad.available).length,
@@ -416,31 +482,19 @@ export const publicMenuBootstrapService = {
         items
       };
 
-      catalogCache.set(cacheKey, {
-        data: normalizedPayload,
-        expiresAt: Date.now() + CATALOG_CACHE_TTL_MS,
-        inFlight: null
-      });
-
+      entry.data = normalizedPayload;
+      entry.expiresAt = Date.now() + CATALOG_CACHE_TTL_MS;
       return normalizedPayload;
     })();
 
-    catalogCache.set(cacheKey, {
-      data: null,
-      expiresAt: 0,
-      inFlight: requestPromise
-    });
+    catalogCache.set(cacheKey, entry);
 
     try {
-      return await requestPromise;
+      return await entry.inFlight;
     } finally {
-      const current = catalogCache.get(cacheKey);
-      if (current?.inFlight) {
-        catalogCache.set(cacheKey, {
-          data: current.data,
-          expiresAt: current.expiresAt,
-          inFlight: null
-        });
+      if (catalogCache.get(cacheKey) === entry) {
+        if (entry.data) entry.inFlight = null;
+        else catalogCache.delete(cacheKey);
       }
     }
   },
