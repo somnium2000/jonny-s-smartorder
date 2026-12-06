@@ -288,6 +288,7 @@ export default function CajaView({
   const [finalizarOpen, setFinalizarOpen] = useState(false);
   const [accountBusy, setAccountBusy] = useState(false);
   const [accountError, setAccountError] = useState('');
+  const [accountReference, setAccountReference] = useState('');
   const [accountPending, setAccountPending] = useState(() => cuentasAbiertasService.pending());
   const [checkoutCycle, setCheckoutCycle] = useState(0);
   const [checkoutActionHost, setCheckoutActionHost] = useState(null);
@@ -541,6 +542,7 @@ export default function CajaView({
 
   const completeAccountOperation = (response) => {
     setAccountPending(cuentasAbiertasService.pending());
+    setAccountReference('');
     composer.resetComposer({ preserveSucursal: true, preserveSession: true, force: true });
     setFinalizarOpen(false);
     onNotify?.('CUENTA ACTUALIZADA', `Cuenta #${response.id_cuenta_abierta} · pedido #${response.id_pedido} confirmado.`, 'success');
@@ -607,6 +609,7 @@ export default function CajaView({
     if (checkoutScopeRef.current && checkoutScopeRef.current !== scopeKey) {
       setFinalizarOpen(false);
       setCheckoutCycle((current) => current + 1);
+      setAccountReference('');
       setDeliveryCostPreview(0);
     }
     checkoutScopeRef.current = scopeKey;
@@ -2134,6 +2137,8 @@ export default function CajaView({
           {accountDraft && finalizarOpen ? <CuentaConsumoCheckout
             composer={composer}
             accountDraft={accountDraft}
+            reference={accountReference}
+            onReferenceChange={setAccountReference}
             busy={accountBusy}
             error={accountError}
             pending={accountPending}

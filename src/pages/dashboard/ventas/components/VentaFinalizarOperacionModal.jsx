@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import AppSelect from '../../../../components/common/AppSelect';
+import VentaPaymentMethods from './VentaPaymentMethods';
 import ventasService from '../../../../services/ventasService';
 import { PAYMENT_OPTIONS } from '../hooks/useVentaComposer';
 import ClienteQuickCreateModal from './ClienteQuickCreateModal';
@@ -692,11 +693,8 @@ export default function VentaFinalizarOperacionModal({
               <div className="ventas-finalizar-modal__grid">
                 <div className="ventas-finalizar-modal__field-wide">
                   <span className="ventas-finalizar-modal__field-label">Método de pago</span>
-                  <div className="ventas-finalizar-modal__choice-row" role="group" aria-label="Método de pago">
-                    {paymentOptions.map((option) => <button type="button" key={option.value}
-                      aria-pressed={composer.paymentMethod === option.value}
-                      onClick={() => composer.setPaymentMethod(option.value)}>{option.label}</button>)}
-                  </div>
+                  <VentaPaymentMethods className="ventas-finalizar-modal__choice-row"
+                    options={paymentOptions} value={composer.paymentMethod} onChange={composer.setPaymentMethod} />
                 </div>
 
                 {composer.canApplyDiscount ? (

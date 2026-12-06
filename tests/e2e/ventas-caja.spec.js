@@ -823,6 +823,16 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
     }));
     expect(accountCheckoutOrder.checkoutTop).toBeGreaterThanOrEqual(accountCheckoutOrder.sessionBottom - GEOMETRY_TOLERANCE_PX);
     await page.screenshot({ path: testInfo.outputPath('cuenta-consumo-mobile.png') });
+    await page.locator('.cuenta-consumo-checkout header').getByRole('button', { name: 'Volver a Pedidos' }).click();
+    await page.getByRole('button', { name: 'Abrir cuenta' }).click();
+    await page.getByRole('button', { name: 'Agregar Nuevo consumo de alitas' }).click();
+    await page.getByRole('button', { name: 'Abrir carrito de venta' }).click();
+    await page.getByRole('dialog', { name: /Nuevo consumo/ }).getByRole('button', { name: /Continuar con cuenta/ }).click();
+    await page.getByRole('textbox', { name: 'Referencia de cuenta (opcional)' }).fill('Mesa nueva');
+    await page.getByRole('button', { name: 'Volver al catálogo' }).click();
+    await page.getByRole('button', { name: 'Abrir carrito de venta' }).click();
+    await page.getByRole('dialog', { name: /Nuevo consumo/ }).getByRole('button', { name: /Continuar con cuenta/ }).click();
+    await expect(page.getByRole('textbox', { name: 'Referencia de cuenta (opcional)' })).toHaveValue('Mesa nueva');
     expect(mutations).toEqual([]);
   });
 });

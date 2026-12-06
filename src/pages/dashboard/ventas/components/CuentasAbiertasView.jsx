@@ -2,6 +2,7 @@ import { useCallback, useDeferredValue, useEffect, useRef, useState } from 'reac
 import cuentasAbiertasService from '../../../../services/cuentasAbiertasService';
 import { formatCurrency } from '../utils/ventasHelpers';
 import { parseCajaDateTimeValue } from '../utils/cajasHelpers';
+import VentaPaymentMethods from './VentaPaymentMethods';
 import '../styles/cuentasAbiertas.css';
 
 const dateLabel = (value) => value ? new Intl.DateTimeFormat('es-HN', {
@@ -217,11 +218,9 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
             </section> : null}
             {checkout ? <section className="cuentas-abiertas__checkout">
               <h3>Cobrar saldo consolidado</h3><p>Se emitirá una factura por {formatCurrency(detail.monto_pendiente)}.</p>
-              <div className="cuentas-abiertas__methods" role="group" aria-label="Método de pago">
-                {methods.map((method) => <button type="button" key={method.id_metodo_pago}
-                  aria-pressed={methodId === String(method.id_metodo_pago)}
-                  onClick={() => setMethodId(String(method.id_metodo_pago))}>{method.nombre}</button>)}
-              </div>
+              <VentaPaymentMethods className="cuentas-abiertas__methods"
+                options={methods.map((method) => ({ value: String(method.id_metodo_pago), label: method.nombre }))}
+                value={methodId} onChange={setMethodId} />
               {isCash ? <label>Efectivo recibido<input type="number" min={total} step="0.01" value={cashReceived} onChange={(event) => setCashReceived(event.target.value)} />
                 <button type="button" onClick={() => setCashReceived(total.toFixed(2))}>Monto exacto</button>
                 <strong>Cambio estimado: {formatCurrency(change)}</strong></label>

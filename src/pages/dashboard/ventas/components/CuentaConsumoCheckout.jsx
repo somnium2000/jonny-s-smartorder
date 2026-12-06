@@ -1,8 +1,6 @@
-import { useState } from 'react';
 import AppSelect from '../../../../components/common/AppSelect';
 
-export default function CuentaConsumoCheckout({ composer, accountDraft, busy, error, pending, onSubmit, onRecover, onClose, onExitAccount }) {
-  const [reference, setReference] = useState('');
+export default function CuentaConsumoCheckout({ composer, accountDraft, reference, onReferenceChange, busy, error, pending, onSubmit, onRecover, onClose, onExitAccount }) {
   const opening = accountDraft.operation === 'ABRIR';
   const account = accountDraft.account;
   return <section className="cuenta-consumo-checkout" aria-labelledby="cuenta-consumo-title">
@@ -13,7 +11,7 @@ export default function CuentaConsumoCheckout({ composer, accountDraft, busy, er
     </div><button type="button" onClick={onExitAccount}>Volver a Pedidos</button></header>
     {opening ? <div className="cuenta-consumo-checkout__fields">
       <label>Referencia de cuenta (opcional)
-        <input value={reference} maxLength={120} placeholder="Ej. Mesa 4" onChange={(event) => setReference(event.target.value)} />
+        <input value={reference} maxLength={120} placeholder="Ej. Mesa 4" onChange={(event) => onReferenceChange(event.target.value)} />
       </label>
       <AppSelect label="Cliente" value={composer.selectedClient}
         options={composer.clientes.map((client) => ({ value: String(client.value), label: client.label }))}
