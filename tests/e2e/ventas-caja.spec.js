@@ -899,6 +899,8 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
     await page.getByRole('tab', { name: 'Cuentas abiertas' }).click();
     await page.getByRole('button', { name: 'Ver cuenta' }).click();
     await expect(page.getByRole('region', { name: 'Mesa 4' })).toBeVisible();
+    await page.getByRole('region', { name: 'Mesa 4' }).getByRole('button', { name: 'Ver precuenta' }).click();
+    await expect(page.getByRole('button', { name: 'Imprimir precuenta' })).toBeVisible();
     const tabletGeometry = await page.evaluate(() => ({
       listRight: document.querySelector('.cuentas-abiertas__master').getBoundingClientRect().right,
       detailLeft: document.querySelector('.cuentas-abiertas__detail').getBoundingClientRect().left,
