@@ -99,7 +99,7 @@ describe('boton Confirmar pago — bloqueado sin sesion valida (Caso 4)', () => 
   it('disabled incluye sessionLoading y ausencia de sesion con error ya resuelto', () => {
     assert.match(
       source,
-      /disabled=\{isSubmitting \|\| !selectedPedido \|\| sessionLoading \|\| \(!toPositiveId\(selectedSessionId\) && Boolean\(sessionError\)\)\}/
+      /disabled=\{isSubmitting \|\| pendingAutoAssignConfirm \|\| !selectedPedido \|\| sessionLoading \|\| \(!toPositiveId\(selectedSessionId\) && Boolean\(sessionError\)\)\}/
     );
   });
 });

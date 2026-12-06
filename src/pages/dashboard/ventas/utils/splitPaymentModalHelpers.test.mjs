@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  assignRemainingSplitItems,
   resolveActiveDivisionAssignedItemIds,
   computeFinancialSummary,
   resolveEstadoBadges,
@@ -28,6 +29,21 @@ const persona1Pagada = {
   monto_pendiente: 0,
   items: [{ id_detalle_pedido: 3833 }]
 };
+
+describe('Asignación automática de una cuenta dividida', () => {
+  it('mantiene los L18.00 de la primera persona y asigna los L45.00 a la persona vacía', () => {
+    const divisions = [{ id: 'persona-1', itemIds: [738] }, { id: 'persona-2', itemIds: [] }];
+    const items = [{ id_detalle_pedido: 738, total_linea: 18 }, { id_detalle_pedido: 739, total_linea: 45 }];
+    assert.deepEqual(assignRemainingSplitItems(divisions, items).map(({ itemIds }) => itemIds), [[738], [739]]);
+    assert.deepEqual(divisions.map(({ itemIds }) => itemIds), [[738], []]);
+  });
+
+  it('asigna primero personas vacías y conserva las asignaciones explícitas con varias líneas', () => {
+    const divisions = [{ id: 'a', itemIds: [1, 2] }, { id: 'b', itemIds: [] }, { id: 'c', itemIds: [3] }];
+    const items = [5, 4, 1, 2, 3, 6].map((id) => ({ id_detalle_pedido: id }));
+    assert.deepEqual(assignRemainingSplitItems(divisions, items).map(({ itemIds }) => itemIds), [[1, 2], [5, 4], [3, 6]]);
+  });
+});
 
 describe('1) Resumen total/pagado/pendiente (computeFinancialSummary)', () => {
   it('expone siempre los mismos campos normalizados, incluyendo estado_pedido y estado_pago', () => {

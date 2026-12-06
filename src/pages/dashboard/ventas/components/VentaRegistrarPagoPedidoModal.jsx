@@ -5,6 +5,7 @@ import { PAYMENT_OPTIONS } from '../hooks/useVentaComposer';
 import { formatCurrency } from '../utils/ventasHelpers';
 import CuentaDivididaDraftBuilder from './CuentaDivididaDraftBuilder';
 import {
+  assignRemainingSplitItems,
   resolveActiveDivisionAssignedItemIds,
   computeFinancialSummary,
   resolveEstadoBadges,
@@ -522,10 +523,10 @@ export default function VentaRegistrarPagoPedidoModal({
   const submitLabel = isSubmitting
     ? 'Guardando...'
     : hasSplitDraft && selectedDraftDivision
-        ? `Cobrar ${getSplitDraftDivisionLabel(selectedDraftDivision.id)}`
+        ? `Cobrar ${getSplitDraftDivisionLabel(selectedDraftDivision.id)} · ${formatCurrency(montoPendiente)}`
       : hasCuentaDividida && selectedDivisionPendiente
-        ? `Cobrar ${selectedDivisionPendiente.etiqueta}`
-      : 'Confirmar pago';
+        ? `Cobrar ${selectedDivisionPendiente.etiqueta} · ${formatCurrency(montoPendiente)}`
+      : `Confirmar pago · ${formatCurrency(montoPendiente)}`;
 
   useEffect(() => {
     if (!open || !isCash || !selectedPedido) return;
@@ -691,6 +692,7 @@ export default function VentaRegistrarPagoPedidoModal({
         }, 0)
       : 0;
     setSelectedDraftDivisionId(divisionId);
+    setPendingAutoAssignConfirm(false);
     if (isCash) {
       setForm((current) => ({ ...current, monto_recibido: String(divisionTotal || '') }));
     }
@@ -717,33 +719,18 @@ export default function VentaRegistrarPagoPedidoModal({
     setLocalNotice('');
   };
 
-  // HOTFIX (saldo dividido oculto): reparte las lineas todavia sin asignar
-  // entre las personas pendientes existentes (round-robin, para no
-  // acumular todo en una sola persona); si no hay ninguna persona
-  // pendiente todavia, crea una nueva. Nunca inventa un total: cada linea
-  // conserva su id_detalle_pedido real, el monto lo sigue calculando el
-  // backend a partir de detalle_pedido.
   const autoAssignRemainingDraftItems = () => {
-    const assignedIds = new Set(splitDraftDivisions.flatMap((division) => division.itemIds || []));
-    const remaining = splitDraftItems
-      .map((item) => item.id_detalle_pedido)
-      .filter((id) => id && !assignedIds.has(id));
-    if (!remaining.length) return;
-    setSplitDraftDivisions((current) => {
-      const next = current.map((division) => ({ ...division, itemIds: [...(division.itemIds || [])] }));
-      let cursor = 0;
-      remaining.forEach((idDetallePedido) => {
-        if (!next.length) {
-          next.push({ id: `persona-${next.length + 1}`, etiqueta: `Persona ${next.length + 1}`, itemIds: [] });
-        }
-        next[cursor % next.length].itemIds.push(idDetallePedido);
-        cursor += 1;
-      });
-      return next;
-    });
+    const next = assignRemainingSplitItems(splitDraftDivisions, splitDraftItems);
+    const selected = next.find((division) => division.id === selectedDraftDivisionId);
+    const nextTotal = roundMoney(splitDraftItems.reduce((total, item) => (
+      selected?.itemIds.includes(item.id_detalle_pedido) ? total + Number(item.total_linea || 0) : total
+    ), 0));
+    setSplitDraftDivisions(next);
     setPendingAutoAssignConfirm(false);
     setLocalError('');
-    setLocalNotice('');
+    setLocalNotice(nextTotal === selectedDraftDivisionTotal ? '' : (
+      `El importe seleccionado cambió de ${formatCurrency(selectedDraftDivisionTotal)} a ${formatCurrency(nextTotal)}. Revisa la asignación y confirma el nuevo importe.`
+    ));
   };
 
   const resetPaymentModal = () => {
@@ -924,7 +911,7 @@ export default function VentaRegistrarPagoPedidoModal({
     // omite en silencio lineas del pedido sin asignar a nadie. Se pide
     // confirmar la asignacion automatica de esas lineas ANTES de cobrar,
     // en vez de dejar que buildSplitDraftPayload() las excluya.
-    if (hasSplitDraft && pendingDraftItemCount > 0 && !pendingAutoAssignConfirm) {
+    if (hasSplitDraft && pendingDraftItemCount > 0) {
       setPendingAutoAssignConfirm(true);
       submitRef.current = false;
       setLocalSaving(false);
@@ -998,6 +985,7 @@ export default function VentaRegistrarPagoPedidoModal({
     try {
       const response = await onRegistrarPago(selectedPedido.id_pedido, {
         metodo_pago: form.metodo_pago.toUpperCase(),
+        monto_confirmado: montoPendiente,
         monto_recibido: isCash ? montoRecibido : undefined,
         referencia_pago: isCash ? null : normalizeOptionalText(form.referencia_pago),
         observacion_pago: normalizeOptionalText(form.observacion_pago),
@@ -1081,6 +1069,10 @@ export default function VentaRegistrarPagoPedidoModal({
       if (SESSION_INVALIDATING_CODES.has(backendSessionCode)) {
         void onSessionInvalidated?.();
         setLocalError('Tu sesión de caja cambió o se cerró. Se actualizó; vuelve a presionar Confirmar pago para continuar.');
+      } else if (backendSessionCode === 'VENTAS_MONTO_CONFIRMADO_CAMBIO') {
+        const refreshed = await refreshSelectedPedidoAfterPayment(selectedPedido.id_pedido).catch(() => null);
+        if (!refreshed) setSelectedPedido(null);
+        setLocalError('El importe cambió. Revisa el saldo actualizado y confirma antes de cobrar.');
       } else if (isStaleCuentaDivididaError(error)) {
         // HOTFIX (ronda 3, seccion 8): un rechazo del backend por linea
         // inexistente/duplicada/subcuenta ya facturada/pedido ya pagado
@@ -1443,7 +1435,7 @@ export default function VentaRegistrarPagoPedidoModal({
                 <p>
                   Quedan {pendingDraftItemCount} producto{pendingDraftItemCount === 1 ? '' : 's'} sin asignar.
                   <br />
-                  Se asignarán automáticamente a las personas pendientes para evitar que el saldo quede oculto.
+                  Se asignarán primero a las personas sin líneas. Revisa el resultado antes de cobrar.
                 </p>
                 <div className="ventas-registrar-pago-modal__auto-assign-confirm-actions">
                   <button
@@ -1458,7 +1450,7 @@ export default function VentaRegistrarPagoPedidoModal({
                     className="btn btn-primary"
                     onClick={autoAssignRemainingDraftItems}
                   >
-                    Asignar y continuar
+                    Asignar y revisar
                   </button>
                 </div>
               </div>
@@ -1485,9 +1477,9 @@ export default function VentaRegistrarPagoPedidoModal({
             type="button"
             className="btn btn-primary"
             onClick={handleSubmit}
-            disabled={isSubmitting || !selectedPedido || sessionLoading || (!toPositiveId(selectedSessionId) && Boolean(sessionError))}
+            disabled={isSubmitting || pendingAutoAssignConfirm || !selectedPedido || sessionLoading || (!toPositiveId(selectedSessionId) && Boolean(sessionError))}
           >
-            {pendingAutoAssignConfirm ? 'Cobrar' : submitLabel}
+            {submitLabel}
           </button>
         </footer>
       </section>

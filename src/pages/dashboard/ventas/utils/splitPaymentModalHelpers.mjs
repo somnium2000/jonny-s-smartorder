@@ -7,6 +7,23 @@ import { formatCurrency } from '../../../../modules/ventas/utils/ventasMoneyUtil
 
 const normalizeEstadoDivision = (division) => String(division?.estado || '').trim().toUpperCase();
 
+export const assignRemainingSplitItems = (divisions, items) => {
+  const assigned = new Set(divisions.flatMap((division) => division.itemIds || []));
+  const remaining = items.map((item) => item.id_detalle_pedido).filter((id) => !assigned.has(id));
+  if (!remaining.length) return divisions;
+
+  const next = divisions.length
+    ? divisions.map((division) => ({ ...division, itemIds: [...(division.itemIds || [])] }))
+    : [{ id: 'persona-1', etiqueta: 'Persona 1', itemIds: [] }];
+  for (const id of remaining) {
+    const recipient = next.reduce((least, division) => (
+      division.itemIds.length < least.itemIds.length ? division : least
+    ));
+    recipient.itemIds.push(id);
+  }
+  return next;
+};
+
 export const isDivisionAnulada = (division) => normalizeEstadoDivision(division) === 'ANULADA';
 
 // Lineas reservadas por la cuenta dividida actual: cualquier division
