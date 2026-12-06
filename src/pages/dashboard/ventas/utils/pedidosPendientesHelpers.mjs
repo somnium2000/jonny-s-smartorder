@@ -24,6 +24,7 @@ export const isPedidoPendientePago = (pedido) => {
 // el pedido este totalmente pagado -- bloquear el cobro por eso era la
 // causa exacta de que el saldo restante desapareciera del flujo de cobro.
 export const canCobrarPedido = (pedido) => {
+  if (Number(pedido?.id_cuenta_abierta) > 0) return false;
   if (pedido?.puede_cobrar === true) return true;
   if (pedido?.puede_cobrar === false) return false;
   return (

@@ -8,16 +8,25 @@
   display: flex; align-items: center; justify-content: space-between; gap: .85rem;
 }
 .cuentas-abiertas h2, .cuentas-abiertas h3 { margin: 0; }
+.cuentas-abiertas__toolbar { flex-wrap: wrap; }
+.cuentas-abiertas__toolbar > div:first-child { flex: 1 1 320px; }
+.cuentas-abiertas__workspace { display: grid; grid-template-columns: minmax(290px, .82fr) minmax(0, 1.18fr); gap: 1rem; margin-top: 1rem; min-height: min(560px, calc(100dvh - 280px)); }
+.cuentas-abiertas__master, .cuentas-abiertas__detail-slot { min-width: 0; min-height: 0; }
+.cuentas-abiertas__master { display: flex; flex-direction: column; border: 1px solid #e5ded3; border-radius: 12px; background: #faf8f5; padding: .85rem; }
+.cuentas-abiertas__detail-slot { display: flex; }
+.cuentas-abiertas__empty-detail { display: grid; align-content: center; justify-items: center; width: 100%; border: 1px dashed #d5c8b8; border-radius: 12px; background: #fff; color: #71695d; text-align: center; }
+.cuentas-abiertas__empty-detail strong { color: #51391e; }
 .cuentas-abiertas__toolbar p { margin: .2rem 0 0; color: #71695d; }
-.cuentas-abiertas__filters { justify-content: flex-start; flex-wrap: wrap; margin: 1.2rem 0; }
+.cuentas-abiertas__filters { justify-content: flex-start; flex-wrap: wrap; margin: 0 0 .8rem; }
 .cuentas-abiertas__filters label, .cuentas-abiertas__checkout label { display: grid; gap: .3rem; font-weight: 600; }
 .cuentas-abiertas__filters input, .cuentas-abiertas__filters select, .cuentas-abiertas__checkout input {
   min-height: 42px; border: 1px solid #c8bfb1; border-radius: 8px; padding: .45rem .7rem;
   background: #fff; color: inherit;
 }
-.cuentas-abiertas__filters input { min-width: min(300px, 80vw); }
+.cuentas-abiertas__filters input { min-width: 0; width: 100%; }
+.cuentas-abiertas__filters label:first-child { flex: 1 1 100%; }
 .cuentas-abiertas button { min-height: 40px; }
-.cuentas-abiertas__list { display: grid; grid-template-columns: repeat(auto-fill, minmax(275px, 1fr)); gap: .8rem; }
+.cuentas-abiertas__list { display: grid; grid-template-columns: 1fr; align-content: start; gap: .7rem; max-height: min(500px, calc(100dvh - 370px)); overflow-y: auto; }
 .cuentas-abiertas__card { border: 1px solid #e5ded3; border-radius: 12px; padding: 1rem; background: #fff; }
 .cuentas-abiertas__card > div:first-child { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
 .cuentas-abiertas__card > div:first-child span, .cuentas-abiertas__card p { color: #6d665e; font-size: .88rem; }
@@ -35,13 +44,14 @@
 .cuentas-abiertas__error { background: #ffe8e2; color: #792c1d; }
 .cuentas-abiertas__hint { background: #f2eee6; }
 .cuentas-abiertas__empty { color: #71695d; }
-.cuentas-abiertas__backdrop { position: fixed; inset: 0; z-index: 3200; background: #16120d9c; display: grid; place-items: center; padding: 1rem; }
-.cuentas-abiertas__detail { display: flex; flex-direction: column; width: min(780px, 100%); max-height: calc(100dvh - 2rem); border-radius: 14px; background: #fff; overflow: hidden; }
+.cuentas-abiertas__backdrop { display: flex; width: 100%; min-height: 0; }
+.cuentas-abiertas__detail { display: flex; flex-direction: column; width: 100%; height: min(560px, calc(100dvh - 280px)); min-height: 400px; border: 1px solid #e5ded3; border-radius: 14px; background: #fff; overflow: hidden; }
 .cuentas-abiertas__detail header, .cuentas-abiertas__detail footer { padding: 1rem 1.2rem; border-bottom: 1px solid #eee5da; flex-wrap: wrap; }
 .cuentas-abiertas__detail header p { margin: .25rem 0 0; color: #766d62; }
 .cuentas-abiertas__detail header button { border: 0; background: transparent; font-size: 1.8rem; }
-.cuentas-abiertas__detail-body { padding: 1rem 1.2rem; overflow-y: auto; }
+.cuentas-abiertas__detail-body { padding: 1rem 1.2rem; overflow-y: auto; flex: 1; min-height: 0; }
 .cuentas-abiertas__detail footer { border-top: 1px solid #eee5da; border-bottom: 0; justify-content: flex-end; }
+.cuentas-abiertas__detail footer button { white-space: nowrap; }
 .cuentas-abiertas__order { border-top: 1px solid #eee5da; padding: .85rem 0; }
 .cuentas-abiertas__order h3 { font-size: 1rem; display: flex; justify-content: space-between; gap: .5rem; }
 .cuentas-abiertas__order small { font-weight: 400; color: #71695d; }
@@ -54,6 +64,18 @@
 .cuentas-abiertas__methods button[aria-pressed="true"] { color: #fff; background: #744117; border-color: #744117; }
 .cuentas-abiertas__checkout label { margin: .8rem 0; }
 .cuentas-abiertas__checkout label button { justify-self: start; }
+@media (min-width: 768px) and (max-width: 991.98px) {
+  .cuentas-abiertas__workspace { min-height: 0; }
+  .cuentas-abiertas__detail { height: calc(100dvh - 365px); min-height: 360px; }
+}
+@media (max-width: 767.98px) {
+  .cuentas-abiertas__workspace { display: block; min-height: 0; }
+  .cuentas-abiertas__detail-slot { display: block; }
+  .cuentas-abiertas__empty-detail { display: none; }
+  .cuentas-abiertas__list { max-height: none; overflow: visible; }
+  .cuentas-abiertas__backdrop { position: fixed; inset: 0; z-index: 3200; background: #16120d9c; display: grid; place-items: center; padding: 1rem; }
+  .cuentas-abiertas__detail { width: min(780px, 100%); height: auto; max-height: calc(100dvh - 2rem); min-height: 0; }
+}
 @media (max-width: 600px) {
   .cuentas-abiertas { padding: .8rem; }
   .cuentas-abiertas__toolbar { align-items: flex-start; }

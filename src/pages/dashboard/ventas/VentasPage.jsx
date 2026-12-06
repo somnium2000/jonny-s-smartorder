@@ -36,6 +36,7 @@ import {
 } from './utils/ventasPrintActions';
 import { loadKitchenComandaPrintSource } from './utils/ventasKitchenRouting';
 import { resolveAuthenticatedUserId } from './utils/authenticatedUserScope';
+import { claimAccountInitialPrint } from './utils/accountInitialPrint.mjs';
 import {
   getAllowedTabs,
   MODULE_PRIMARY_PERMISSION,
@@ -642,6 +643,31 @@ export default function VentasPage() {
     return undefined;
   };
 
+  const handleAccountOrderConfirmed = (response) => {
+    if (!Number(response?.id_pedido)) return;
+    if (response.requiere_cocina !== true) {
+      handlePendingOrderCreatedPrintPrompt(response);
+      return;
+    }
+    if (!claimAccountInitialPrint({ type: 'pedido', id: response.id_pedido })) return;
+    const branch = sucursales.find((item) => Number(item.id_sucursal) === Number(response.id_sucursal));
+    handlePendingOrderCreatedPrintPrompt({ ...response, nombre_sucursal: branch?.nombre_sucursal || null });
+  };
+
+  const handleAccountChargeConfirmed = (response, facturaPrintWindow = null) => {
+    if (!Number(response?.id_factura) || !claimAccountInitialPrint({ type: 'factura', id: response.id_factura })) {
+      if (facturaPrintWindow && !facturaPrintWindow.closed) facturaPrintWindow.close();
+      return;
+    }
+    void printFacturaAfterSuccessfulPayment({
+      response,
+      facturaPrintWindow,
+      origin: 'CUENTA_ABIERTA_PAYMENT',
+      failureMessage: 'La cuenta se cobró, pero la factura no pudo imprimirse automáticamente. Puedes reimprimirla desde el detalle.',
+      browserFailureMessage: 'La cuenta se cobró, pero no se pudo abrir la factura para imprimir.'
+    }).catch(() => openToast('IMPRESIÓN PENDIENTE', 'La cuenta se cobró. Reimprime la factura desde el detalle.', 'warning'));
+  };
+
   const handleSuccessfulPendingOrderPaymentPrint = async (response, options = {}) => {
     const printResult = await printFacturaAfterSuccessfulPayment({
       response,
@@ -1206,7 +1232,7 @@ export default function VentasPage() {
         <CajaView
           accountDraft={accountDraft}
           onExitAccount={() => { setAccountDraft(null); goToTab('pedidos'); }}
-          onAccountCompleted={() => { setAccountDraft(null); goToTab('pedidos'); }}
+          onAccountCompleted={(response) => { handleAccountOrderConfirmed(response); setAccountDraft(null); goToTab('pedidos'); }}
           sucursales={sucursales}
           isSuperAdmin={isSuperAdmin}
           userId={authenticatedUserId}
@@ -1250,6 +1276,9 @@ export default function VentasPage() {
       {activeTab === 'pedidos' ? (
         <PedidosView
           onStartAccount={(draft) => { setAccountDraft(draft); goToTab('caja'); }}
+          onAccountOrderConfirmed={handleAccountOrderConfirmed}
+          onAccountChargeConfirmed={handleAccountChargeConfirmed}
+          onPrepareAccountChargePrint={() => AGENT_PRINT_MODE ? null : openPrintWindow('Preparando factura')}
           userId={authenticatedUserId}
           isSuperAdmin={isSuperAdmin}
           sucursales={sucursales}

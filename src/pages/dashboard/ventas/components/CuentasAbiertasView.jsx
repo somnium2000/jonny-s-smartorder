@@ -13,7 +13,8 @@ const messageFor = (error) => error?.code === 'RETRY_SAME_KEY'
   ? 'Resultado incierto. Recupera esta operación con la misma clave antes de continuar.'
   : error?.message || 'No se pudo completar la operación.';
 
-export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, sessionLoading, sessionError, onStartAccount }) {
+export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, sessionLoading, sessionError,
+  initialAccountId, scopeControl, onStartAccount, onOrderConfirmed, onChargeConfirmed, onPrepareChargePrint }) {
   const [estado, setEstado] = useState('ABIERTA');
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
@@ -31,9 +32,17 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
   const [reference, setReference] = useState('');
   const [checkout, setCheckout] = useState(false);
   const [pending, setPending] = useState(() => cuentasAbiertasService.pending());
+  const [mobileDetail, setMobileDetail] = useState(() => window.matchMedia('(max-width: 767.98px)').matches);
   const detailRef = useRef(null);
   const detailOpenerRef = useRef(null);
   const detailId = detail?.id_cuenta_abierta;
+
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 767.98px)');
+    const update = () => setMobileDetail(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
 
   const closeDetail = useCallback(() => {
     setDetail(null);
@@ -44,10 +53,10 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
   useEffect(() => {
     if (!detailId) return undefined;
     const dialog = detailRef.current;
-    dialog?.querySelector('button')?.focus();
+    if (mobileDetail) dialog?.querySelector('button')?.focus();
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') { event.preventDefault(); closeDetail(); return; }
-      if (event.key !== 'Tab' || !dialog) return;
+      if (!mobileDetail || event.key !== 'Tab' || !dialog) return;
       const focusable = [...dialog.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])')];
       if (!focusable.length) { event.preventDefault(); dialog.focus(); return; }
       const first = focusable[0];
@@ -60,7 +69,7 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [detailId, closeDetail]);
+  }, [detailId, closeDetail, mobileDetail]);
 
   const load = useCallback(async () => {
     if (!idSucursal) { setListing({ items: [], total: 0, page_size: 20 }); return; }
@@ -96,6 +105,9 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
     try { setDetail(await cuentasAbiertasService.detail(id)); }
     catch (cause) { setError(messageFor(cause)); setDetail(null); }
   };
+  useEffect(() => {
+    if (idSucursal && Number(initialAccountId) > 0) void openDetail(Number(initialAccountId), null);
+  }, [idSucursal, initialAccountId]);
   const refresh = async () => {
     await load();
     if (selectedId) {
@@ -117,6 +129,7 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
     && Boolean(chosenMethod) && (isCash ? Number(cashReceived) >= total : Boolean(reference.trim())) && !pending;
   const charge = async () => {
     if (!canPay || busy) return;
+    const facturaPrintWindow = onPrepareChargePrint?.() || null;
     setBusy(true);
     setError('');
     const payload = {
@@ -129,19 +142,27 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
       setPending(null);
       setCheckout(false);
       setDetail((current) => ({ ...current, ...result, estado: 'CERRADA', monto_pendiente: '0.00' }));
+      if (Number(result.id_factura)) onChargeConfirmed?.(result, facturaPrintWindow);
       await load();
       try { setDetail(await cuentasAbiertasService.detail(result.id_cuenta_abierta)); }
       catch { setError(`Cobro confirmado en factura #${result.id_factura}. Actualiza el detalle cuando vuelva la conexión.`); }
-    } catch (cause) { setPending(cuentasAbiertasService.pending()); setError(messageFor(cause)); }
+    } catch (cause) {
+      if (facturaPrintWindow && !facturaPrintWindow.closed) facturaPrintWindow.close();
+      setPending(cuentasAbiertasService.pending()); setError(messageFor(cause));
+    }
     finally { setBusy(false); }
   };
   const recover = async () => {
     if (busy) return;
+    const facturaPrintWindow = pending?.operation === 'COBRAR' ? onPrepareChargePrint?.() || null : null;
     setBusy(true);
     setError('');
     try {
       const result = await cuentasAbiertasService.recover({ idUsuario, idSucursal });
       setPending(cuentasAbiertasService.pending());
+      if (Number(result?.id_factura)) onChargeConfirmed?.(result, facturaPrintWindow);
+      else if (facturaPrintWindow && !facturaPrintWindow.closed) facturaPrintWindow.close();
+      else if (Number(result?.id_pedido)) onOrderConfirmed?.(result);
       if (result?.id_cuenta_abierta) {
         setSelectedId(result.id_cuenta_abierta);
         setDetail(null);
@@ -152,7 +173,10 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
         await load();
       }
       setCheckout(false);
-    } catch (cause) { setPending(cuentasAbiertasService.pending()); setError(messageFor(cause)); }
+    } catch (cause) {
+      if (facturaPrintWindow && !facturaPrintWindow.closed) facturaPrintWindow.close();
+      setPending(cuentasAbiertasService.pending()); setError(messageFor(cause));
+    }
     finally { setBusy(false); }
   };
 
@@ -160,6 +184,7 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
     <section className="cuentas-abiertas" aria-label="Cuentas abiertas">
       <div className="cuentas-abiertas__toolbar">
         <div><h2>Cuentas abiertas</h2><p>Consumos agrupados por cuenta, con cobro único al cierre.</p></div>
+        {scopeControl}
         <button type="button" className="btn btn-primary" disabled={!idSucursal || !sessionId || !!pending || sessionLoading}
           onClick={() => onStartAccount({ operation: 'ABRIR', id_sucursal: idSucursal })}>Abrir cuenta</button>
       </div>
@@ -171,6 +196,8 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
       </div> : null}
       {sessionError && !sessionId ? <p className="cuentas-abiertas__hint">{sessionError}. Puedes consultar las cuentas.</p> : null}
       {error ? <p className="cuentas-abiertas__error" role="alert">{error}</p> : null}
+      <div className="cuentas-abiertas__workspace">
+      <div className="cuentas-abiertas__master">
       <div className="cuentas-abiertas__filters">
         <label>Buscar cuenta, referencia o cliente<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
         <label>Estado<select value={estado} onChange={(event) => setEstado(event.target.value)}>
@@ -192,8 +219,11 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
         <span>Página {page}</span>
         <button type="button" disabled={page * (listing.page_size || 20) >= (listing.total || 0) || loading} onClick={() => setPage(page + 1)}>Siguiente</button>
       </div>
+      </div>
+      <div className="cuentas-abiertas__detail-slot">
       {detail ? <div className="cuentas-abiertas__backdrop" role="presentation">
-        <section ref={detailRef} tabIndex={-1} className="cuentas-abiertas__detail" role="dialog" aria-modal="true" aria-labelledby="cuenta-detail-title">
+        <section ref={detailRef} tabIndex={-1} className="cuentas-abiertas__detail" role={mobileDetail ? 'dialog' : 'region'}
+          aria-modal={mobileDetail ? 'true' : undefined} aria-labelledby="cuenta-detail-title">
           <header><div><h2 id="cuenta-detail-title">{accountLabel(detail)}</h2>
             <p>#{detail.id_cuenta_abierta} · {detail.estado} · Abierta {dateLabel(detail.fecha_apertura)}</p></div>
             <button type="button" aria-label="Cerrar detalle" onClick={closeDetail}>×</button></header>
@@ -229,6 +259,10 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
             </section> : null}
           </div>
           <footer>
+            {pending && Number(pending.idCuenta) === Number(detail.id_cuenta_abierta) ? <button type="button"
+              onClick={recover} disabled={busy || Number(pending.idUsuario) !== Number(idUsuario) || Number(pending.idSucursal) !== Number(idSucursal)}>
+              {busy ? 'Recuperando…' : 'Recuperar resultado'}
+            </button> : null}
             <button type="button" onClick={showPrecuenta} disabled={busy}>Ver precuenta</button>
             {precuenta ? <button type="button" onClick={() => window.print()}>Imprimir precuenta</button> : null}
             {detail.estado === 'ABIERTA' ? <>
@@ -237,7 +271,9 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
             </> : null}
           </footer>
         </section>
-      </div> : null}
+      </div> : <div className="cuentas-abiertas__empty-detail"><strong>Selecciona una cuenta</strong><p>Consulta sus consumos, precuenta y saldo.</p></div>}
+      </div>
+      </div>
     </section>
   );
 }

@@ -25,6 +25,10 @@ describe('isPedidoPendientePago', () => {
 });
 
 describe('canCobrarPedido — Escenario D (factura parcial + saldo pendiente)', () => {
+  it('pedido vinculado a cuenta nunca ofrece cobro individual, aunque el servidor anterior lo marque cobrable', () => {
+    assert.equal(canCobrarPedido({ id_cuenta_abierta: 88, puede_cobrar: true, estado_pago_control: 'PENDIENTE_PAGO', monto_pendiente: 100 }), false);
+    assert.equal(canCobrarPedido({ id_cuenta_abierta: 88, estado_pago_control: 'PENDIENTE_PAGO', monto_pendiente: 100 }), false);
+  });
   it('backend envia puede_cobrar=true -> se respeta directamente (fuente principal)', () => {
     assert.equal(canCobrarPedido({ puede_cobrar: true, id_factura: 2277, monto_pendiente: 0 }), true);
   });
