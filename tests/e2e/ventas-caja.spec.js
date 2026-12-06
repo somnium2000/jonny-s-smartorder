@@ -682,6 +682,52 @@ test.describe('Caja: checkout integrado responsive', () => {
 test.describe('Pedidos: cuentas abiertas responsive', () => {
   test.beforeAll(async ({ baseURL }) => { ensureLocalOnly(baseURL); });
 
+  test('HTTP 202 conserva identidad y recupera con la misma clave sin otro POST', async ({ page }) => {
+    const posts = [];
+    const recoveries = [];
+    await page.route('**/*', async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.pathname === '/ventas/cuentas-abiertas/42/cobrar' && request.method() === 'POST') {
+        posts.push({ key: request.headers()['idempotency-key'], body: request.postDataJSON() });
+        await route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ code: 'RETRY_SAME_KEY' }) });
+        return;
+      }
+      if (url.pathname === '/ventas/cuentas-abiertas/idempotency-result' && request.method() === 'GET') {
+        recoveries.push({ key: request.headers()['idempotency-key'], params: Object.fromEntries(url.searchParams) });
+        await route.fulfill({ status: 200, contentType: 'application/json',
+          body: JSON.stringify({ id_cuenta_abierta: 42, id_factura: 9001, estado: 'CERRADA' }) });
+        return;
+      }
+      if (!LOCAL_E2E_HOSTS.has(url.hostname)) {
+        await route.abort('blockedbyclient'); return;
+      }
+      await route.continue();
+    });
+    await page.goto('/auth/login');
+    const result = await page.evaluate(async () => {
+      const service = (await import('/src/services/cuentasAbiertasService.js')).default;
+      let code = null;
+      try { await service.charge({ idCuenta: 42, idUsuario: 91,
+        payload: { id_sucursal: 1, id_sesion_caja: 19, version: 3, id_metodo_pago: 1, monto_recibido: '100.00' } }); }
+      catch (error) { code = error.code; }
+      const pending = service.pending();
+      const recovered = await service.recover({ idUsuario: 91, idSucursal: 1 });
+      return { code, pending, recovered, pendingAfter: service.pending() };
+    });
+    expect(result.code).toBe('RETRY_SAME_KEY');
+    expect(result.pending).toMatchObject({ operation: 'COBRAR', idCuenta: 42,
+      idUsuario: 91, idSucursal: 1, idSesionCaja: 19, version: 3 });
+    expect(result.recovered.id_factura).toBe(9001);
+    expect(result.pendingAfter).toBeNull();
+    expect(posts).toHaveLength(1);
+    expect(recoveries).toHaveLength(1);
+    expect(recoveries[0].key).toBe(posts[0].key);
+    expect(recoveries[0].params).toMatchObject({ operation: 'COBRAR', id_cuenta_abierta: '42',
+      id_sucursal: '1', id_sesion_caja: '19' });
+    expect(posts[0].body.version).toBe(3);
+  });
+
   test('muestra consumos historicos, precuenta y solo el nuevo consumo', async ({ page }, testInfo) => {
     const mutations = [];
     const permissions = ['VENTAS_VER', 'VENTAS_CREAR'];
@@ -737,7 +783,11 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
       else if (path === '/ventas') payload = [];
       else if (path === '/ventas/catalogos/recetas') payload = recipes;
       else if (path.startsWith('/ventas/')) payload = [];
-      if (payload === undefined) { await route.continue(); return; }
+      if (payload === undefined) {
+        if (!LOCAL_E2E_HOSTS.has(url.hostname)) await route.abort('blockedbyclient');
+        else await route.continue();
+        return;
+      }
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) });
     });
 

@@ -127,8 +127,10 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
       const result = await cuentasAbiertasService.charge({ idCuenta: detail.id_cuenta_abierta, idUsuario, payload });
       setPending(null);
       setCheckout(false);
-      setDetail(await cuentasAbiertasService.detail(result.id_cuenta_abierta));
+      setDetail((current) => ({ ...current, ...result, estado: 'CERRADA', monto_pendiente: '0.00' }));
       await load();
+      try { setDetail(await cuentasAbiertasService.detail(result.id_cuenta_abierta)); }
+      catch { setError(`Cobro confirmado en factura #${result.id_factura}. Actualiza el detalle cuando vuelva la conexión.`); }
     } catch (cause) { setPending(cuentasAbiertasService.pending()); setError(messageFor(cause)); }
     finally { setBusy(false); }
   };
@@ -141,10 +143,14 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
       setPending(cuentasAbiertasService.pending());
       if (result?.id_cuenta_abierta) {
         setSelectedId(result.id_cuenta_abierta);
-        setDetail(await cuentasAbiertasService.detail(result.id_cuenta_abierta));
+        setDetail(null);
+        await load();
+        try { setDetail(await cuentasAbiertasService.detail(result.id_cuenta_abierta)); }
+        catch { setError('Operación confirmada. Actualiza el detalle cuando vuelva la conexión.'); }
+      } else {
+        await load();
       }
       setCheckout(false);
-      await load();
     } catch (cause) { setPending(cuentasAbiertasService.pending()); setError(messageFor(cause)); }
     finally { setBusy(false); }
   };
