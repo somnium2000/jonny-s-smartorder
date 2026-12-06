@@ -32,6 +32,7 @@ export default function VentaComposerSummary({
   financialOperationsEnabled = true,
   onOpenFinalize,
   onOpenRegistrarPago,
+  checkoutOpen = false,
   variant = 'side',
   onClose
 }) {
@@ -424,7 +425,7 @@ export default function VentaComposerSummary({
         {quantityValidationMessage ? <div className="ventas-create-modal__error">{quantityValidationMessage}</div> : null}
         {composer.cartNotice ? <div className="ventas-create-modal__hint">{composer.cartNotice}</div> : null}
 
-        <button
+        {!checkoutOpen ? <button
           type="button"
           className="ventas-create-modal__submit"
           data-testid="ventas-cart-continuar"
@@ -444,7 +445,7 @@ export default function VentaComposerSummary({
               <i className="bi bi-arrow-right-circle" /> Continuar
             </>
           )}
-        </button>
+        </button> : null}
       </footer>
       {pendingQuantityConfirm ? (
         <div className="ventas-modal-backdrop ventas-bulk-quantity-modal-backdrop" role="presentation">

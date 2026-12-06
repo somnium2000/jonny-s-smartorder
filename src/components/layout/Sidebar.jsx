@@ -3,7 +3,7 @@ import logo from '../../assets/images/sinFondo.jpeg';
 import { usePermisos } from '../../context/PermisosContext';
 import { getVisibleModuleItems } from '../../utils/permissions';
 
-const Sidebar = ({ isCollapsed, toggleSidebar, isCajaMenu = false }) => {
+const Sidebar = ({ isCollapsed, toggleSidebar, isCajaMenu = false, isCajaMenuOpen = false, menuRef, onBeforeNavigate }) => {
   const location = useLocation();
   const { isSuperAdmin, loading, permisos } = usePermisos();
   const visibleItems = getVisibleModuleItems(permisos, { isSuperAdmin });
@@ -29,6 +29,12 @@ const Sidebar = ({ isCollapsed, toggleSidebar, isCajaMenu = false }) => {
     return isActive;
   };
 
+  const handleMenuNavigation = (event, href) => {
+    if (isCajaMenuOpen && onBeforeNavigate && !onBeforeNavigate(href)) {
+      event.preventDefault();
+    }
+  };
+
   const renderLink = (item) => (
     <NavLink
       key={item.path}
@@ -36,6 +42,7 @@ const Sidebar = ({ isCollapsed, toggleSidebar, isCajaMenu = false }) => {
       end={item.path === '/dashboard'}
       className={({ isActive }) => `menu-item ${resolveIsActive(item, isActive) ? 'active' : ''}`}
       title={isCollapsed ? item.name : undefined}
+      onClick={(event) => handleMenuNavigation(event, item.path)}
     >
       <span className="menu-item-icon" aria-hidden="true">
         <i className={`bi ${item.icon}`} />
@@ -61,10 +68,16 @@ const Sidebar = ({ isCollapsed, toggleSidebar, isCajaMenu = false }) => {
   })();
 
   return (
-    <aside className={`sidebar-wrapper ${isCollapsed ? 'collapsed' : ''}`} aria-label="Navegacion principal">
+    <aside
+      ref={menuRef}
+      className={`sidebar-wrapper ${isCollapsed ? 'collapsed' : ''}`}
+      role={isCajaMenu && isCajaMenuOpen ? 'dialog' : undefined}
+      aria-modal={isCajaMenu && isCajaMenuOpen ? true : undefined}
+      aria-label={isCajaMenu ? 'Menú principal' : 'Navegación principal'}
+    >
       <div className="sidebar-panel">
         <div className="sidebar-header">
-          <NavLink className="brand" to="/dashboard" title="Jonny's Smart">
+          <NavLink className="brand" to="/dashboard" title="Jonny's Smart" onClick={(event) => handleMenuNavigation(event, '/dashboard')}>
             <img className="brand-logo" src={logo} alt="Jonny's Smart" />
             <div className="brand-copy">
               <h4>Jonny's Smart</h4>

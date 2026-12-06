@@ -32,7 +32,21 @@ assert.match(useVentasSource, /setDiscountsLoading/, 'descuentos debe tener load
 assert.match(cajaSource, /onCatalogDemand\?\.\(composer\.activeCatalog/, 'el catalogo activo debe cargarse bajo demanda');
 assert.match(useVentasSource, /catalogStatuses[\s\S]*recetas[\s\S]*productos[\s\S]*clientes/, 'los catalogos deben tener estados independientes');
 assert.match(useVentasSource, /controller\.signal\.aborted[\s\S]*'idle'/, 'una cancelacion debe volver a idle');
-assert.match(cajaSource, /hasCajaSession/, 'no deben solicitarse catalogos sin sesion activa');
+assert.match(
+  cajaSource,
+  /const hasValidCajaSession = Boolean\([\s\S]*?id_sesion_caja[\s\S]*?id_sucursal\) === selectedFinancialSucursalId/,
+  'la sesion activa debe coincidir con la sucursal seleccionada'
+);
+assert.match(
+  cajaSource,
+  /useEffect\(\(\) => \{\s*if \(!hasValidCajaSession\) return;\s*const selectedSucursalId = resolvedCajaSucursalId;[\s\S]*?onRecipesDepartmentDemand\?\.\([\s\S]*?onCatalogDemand\?\.\(/,
+  'la carga bajo demanda debe esperar una sesion activa de la sucursal'
+);
+assert.match(
+  composerSource,
+  /const shouldLoadExtras = catalogsEnabled[\s\S]*?selectedSucursalId\) === Number\(catalogsEnabledSucursalId\)/,
+  'Extras no debe consultar otra sucursal ni cargar sin sesion habilitada'
+);
 assert.match(cajaSource, /cajaBootstrapData\?\.sesion_caja/, 'CajaView debe hidratar la sesion desde bootstrap');
 assert.match(composerSource, /const DEFAULT_CATALOG_KEY = 'RECETAS'/, 'el catalogo inicial debe ser Recetas');
 assert.match(composerSource, /const DEFAULT_DEPARTMENT_NAME = 'ALITAS'/, 'el departamento inicial debe ser Alitas');
@@ -75,7 +89,7 @@ assert.match(useVentasSource, /currentInFlight\?\.promise[\s\S]{0,120}!currentIn
 assert.match(cajaSource, /userId,\s*[\s\S]*defaultSucursalId/, 'CajaView debe recibir userId');
 assert.match(cajaSource, /userId:\s*authenticatedUserId/, 'CajaView debe pasar el usuario autenticado canonico a useVentaComposer');
 assert.match(cajaSource, /lockedSucursalId = toPositiveId\(cajaSesionActiva\?\.id_sucursal \|\| cajaAsignacion\?\.id_sucursal \|\| defaultSucursalId\)/, 'no superadmin debe bloquearse por sesion, asignacion y luego sucursal laboral');
-assert.match(cajaSource, /defaultSucursalId:\s*isSuperAdmin \? defaultSucursalId : lockedSucursalId/, 'responsable y auxiliar deben quedar bloqueados a la sucursal operativa');
+assert.match(cajaSource, /defaultSucursalId:\s*isSuperAdmin\s*\?\s*toPositiveId\(cajaBootstrapData\?\.id_sucursal \|\| defaultSucursalId\)\s*:\s*lockedSucursalId/, 'responsable y auxiliar deben quedar bloqueados a la sucursal operativa');
 assert.match(cajaSource, /catalogSucursalRequestIdRef/, 'CajaView debe generar requestId monotono por seleccion');
 assert.match(cajaSource, /`usuario:\$\{cajaUserKey\}:sucursal:\$\{selectedSucursalId\}`/, 'pendientes debe deduplicarse por usuario y sucursal');
 assert.match(cajaSource, /!currentInFlight\.controller\?\.signal\?\.aborted/, 'pendientes no debe reutilizar solicitudes abortadas');

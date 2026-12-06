@@ -280,6 +280,8 @@ export default function CajaView({
   const [sesionesAbiertas, setSesionesAbiertas] = useState([]);
   const [selectedSesion, setSelectedSesion] = useState('');
   const [finalizarOpen, setFinalizarOpen] = useState(false);
+  const [checkoutCycle, setCheckoutCycle] = useState(0);
+  const checkoutPanelRef = useRef(null);
   const [registrarPagoOpen, setRegistrarPagoOpen] = useState(false);
   const [deliveryCostPreview, setDeliveryCostPreview] = useState(0);
   const [pendientesSummary, setPendientesSummary] = useState({
@@ -489,7 +491,8 @@ export default function CajaView({
       ? toPositiveId(cajaBootstrapData?.id_sucursal || defaultSucursalId)
       : lockedSucursalId,
     allowSucursalAutoSelection: !catalogLoadingStates.bootstrapLoading,
-    catalogsEnabled: true,
+    catalogsEnabled: Boolean(toPositiveId((cajaSesionActiva || bootstrapSesionCaja)?.id_sesion_caja)),
+    catalogsEnabledSucursalId: toPositiveId((cajaSesionActiva || bootstrapSesionCaja)?.id_sucursal),
     onDepartmentDemand: ({ idSucursal, idTipoDepartamento }) => onRecipesDepartmentDemand?.({
       id_sucursal: idSucursal,
       id_tipo_departamento: idTipoDepartamento
@@ -518,6 +521,17 @@ export default function CajaView({
     userId: authenticatedUserId
   });
   composerRef.current = composer;
+
+  useEffect(() => {
+    if (composer.cart.length === 0) return undefined;
+    const confirmMenuNavigation = (event) => {
+      if (!window.confirm('Hay una venta en curso. ¿Salir de Caja y descartar el borrador?')) {
+        event.preventDefault();
+      }
+    };
+    window.addEventListener('caja:before-menu-navigation', confirmMenuNavigation);
+    return () => window.removeEventListener('caja:before-menu-navigation', confirmMenuNavigation);
+  }, [composer.cart.length]);
   const effectiveCajaSession = cajaSesionActiva || bootstrapSesionCaja;
   const selectedFinancialSucursalId = toPositiveId(composer.selectedSucursalId || composer.selectedSucursal);
   const hasValidCajaSession = Boolean(
@@ -635,7 +649,8 @@ export default function CajaView({
         ? catalogStatuses.descuentos || 'idle'
         : catalogStatuses.recetas || 'idle';
 
-  const retryActiveCatalog = useCallback(() => {
+  const retryActiveCatalog = () => {
+    if (!hasValidCajaSession) return;
     const idSucursal = toPositiveId(composer.selectedSucursalId || composer.selectedSucursal);
     if (!idSucursal) return;
     if (composer.activeCatalog === 'EXTRAS') {
@@ -651,15 +666,7 @@ export default function CajaView({
       return;
     }
     void onCatalogDemand?.(composer.activeCatalog, { id_sucursal: idSucursal, force: true });
-  }, [
-    composer.activeCatalog,
-    composer.activeCategory,
-    composer.selectedSucursal,
-    composer.selectedSucursalId,
-    composer.retryGlobalExtras,
-    onCatalogDemand,
-    onRecipesDepartmentDemand
-  ]);
+  };
 
   useEffect(() => {
     if (!isSuperAdmin) return;
@@ -687,6 +694,7 @@ export default function CajaView({
   ]);
 
   useEffect(() => {
+    if (!hasValidCajaSession) return;
     const selectedSucursalId = resolvedCajaSucursalId;
     if (!selectedSucursalId) return;
     if (composer.activeCatalog === 'RECETAS') {
@@ -705,16 +713,18 @@ export default function CajaView({
     catalogLoadingStates.bootstrapLoading,
     composer.activeCatalog,
     composer.activeCategory,
+    hasValidCajaSession,
     onCatalogDemand,
     onRecipesDepartmentDemand
   ]);
 
   useEffect(() => {
+    if (!hasValidCajaSession) return;
     if (!canApplyDiscount || !composer.descuentoPickerOpen) return;
     const selectedSucursalId = toPositiveId(composer.selectedSucursalId || composer.selectedSucursal);
     if (!selectedSucursalId) return;
     void onCatalogDemand?.('DESCUENTOS', { id_sucursal: selectedSucursalId });
-  }, [canApplyDiscount, composer.descuentoPickerOpen, composer.selectedSucursal, composer.selectedSucursalId, onCatalogDemand]);
+  }, [canApplyDiscount, composer.descuentoPickerOpen, composer.selectedSucursal, composer.selectedSucursalId, hasValidCajaSession, onCatalogDemand]);
 
   const syncComposerSession = useCallback((session) => {
     const idSesionCaja = toPositiveId(session?.id_sesion_caja);
@@ -1061,8 +1071,7 @@ export default function CajaView({
     syncComposerSession(null);
     setCajaStatus({ loading: false, error: '', assignmentMissing: true });
   }, [
-    cajaSesionActiva?.id_sesion_caja,
-    cajaSesionActiva?.id_sucursal,
+    cajaSesionActiva,
     composer.selectedSucursal,
     composer.selectedSucursalId,
     isSuperAdmin,
@@ -1070,7 +1079,7 @@ export default function CajaView({
   ]);
 
   useEffect(() => {
-    const hasBlockingModal = decisionOpen || abrirSesionOpen || finalizarOpen || registrarPagoOpen || autoModalOpen || cartSheetOpen;
+    const hasBlockingModal = decisionOpen || abrirSesionOpen || registrarPagoOpen || autoModalOpen || cartSheetOpen;
     if (!hasBlockingModal || typeof document === 'undefined') return undefined;
 
     const previousOverflow = document.body.style.overflow;
@@ -1079,7 +1088,16 @@ export default function CajaView({
     return () => {
       document.body.style.overflow = previousOverflow;
     };
-  }, [abrirSesionOpen, autoModalOpen, cartSheetOpen, decisionOpen, finalizarOpen, registrarPagoOpen]);
+  }, [abrirSesionOpen, autoModalOpen, cartSheetOpen, decisionOpen, registrarPagoOpen]);
+
+  useEffect(() => {
+    if (!finalizarOpen) return;
+    const panel = checkoutPanelRef.current;
+    panel?.focus({ preventScroll: true });
+    if (window.matchMedia('(max-width: 991.98px)').matches) {
+      panel?.scrollIntoView({ block: 'start', behavior: 'auto' });
+    }
+  }, [finalizarOpen]);
 
   useEffect(() => {
     if (!cartSheetOpen || typeof window === 'undefined') return undefined;
@@ -1206,7 +1224,7 @@ export default function CajaView({
       && !cajaStatus.assignmentMissing;
     setStatusExpanded(!shouldCollapse);
   }, [
-    cajaSesionActiva?.id_sesion_caja,
+    cajaSesionActiva,
     cajaStatus.assignmentMissing,
     cajaStatus.error,
     cajaStatus.loading
@@ -2024,6 +2042,7 @@ export default function CajaView({
         </section>
         <form className="ventas-create-modal__body ventas-caja__body ventas-caja-layout" onSubmit={handleFinancialSubmit}>
           <VentaComposerCatalog
+            hidden={finalizarOpen}
             composer={composer}
             catalogLoading={activeCatalogLoading}
             catalogStatus={activeCatalogStatus}
@@ -2040,9 +2059,36 @@ export default function CajaView({
             financialOperationsEnabled={hasValidCajaSession}
             onOpenFinalize={openFinalizeModal}
             onOpenRegistrarPago={openRegistrarPagoModal}
+            checkoutOpen={finalizarOpen}
             variant="side"
           />
         </form>
+        <VentaFinalizarOperacionModal
+          key={checkoutCycle}
+          open={finalizarOpen}
+          inline
+          panelRef={checkoutPanelRef}
+          blocked={pedidoPendienteComposerGuarded || composer.mutationBlocked}
+          composer={composer}
+          saving={saving || creatingPedidoPendiente || pedidoPendienteComposerGuarded || composer.mutationBlocked}
+          onClose={() => setFinalizarOpen(false)}
+          onCompleted={() => {
+            setFinalizarOpen(false);
+            setCheckoutCycle((current) => current + 1);
+            setDeliveryCostPreview(0);
+          }}
+          onCreatePedidoPendiente={handleCreatePedidoPendiente}
+          onDeliveryCostChange={pedidoPendienteComposerGuarded ? undefined : setDeliveryCostPreview}
+          onClientesRefresh={onClientesRefresh}
+          onClienteCatalogUpsert={onClienteCatalogUpsert}
+          clientesMeta={clientesMeta}
+          clientsLoading={Boolean(catalogLoadingStates.clientsLoading)}
+          clientsStatus={catalogStatuses.clientes || 'idle'}
+          clientsError={catalogErrors.clientes || ''}
+          pendingContextLoading={pendingOrderContextState.loading}
+          pendingContextMessage={pendingOrderContextState.message}
+          onNotify={onNotify}
+        />
         <button
           type="button"
           className={`ventas-caja-mobile-cart-bar ${composer.cart.length > 0 ? 'has-items' : 'is-empty'}`}
@@ -2085,6 +2131,7 @@ export default function CajaView({
               financialOperationsEnabled={hasValidCajaSession}
               onOpenFinalize={openFinalizeModal}
               onOpenRegistrarPago={openRegistrarPagoModal}
+              checkoutOpen={finalizarOpen}
               variant="sheet"
               onClose={() => setCartSheetOpen(false)}
             />
@@ -2188,30 +2235,6 @@ export default function CajaView({
               </button>
             ) : null}
           </div>
-        </div>
-      ) : null}
-      {finalizarOpen ? (
-        <div inert={pedidoPendienteComposerGuarded ? true : undefined}>
-          <VentaFinalizarOperacionModal
-            open={finalizarOpen}
-            composer={composer}
-            saving={saving || creatingPedidoPendiente || pedidoPendienteComposerGuarded}
-            onClose={() => {
-              setFinalizarOpen(false);
-              setDeliveryCostPreview(0);
-            }}
-            onCreatePedidoPendiente={handleCreatePedidoPendiente}
-            onDeliveryCostChange={pedidoPendienteComposerGuarded ? undefined : setDeliveryCostPreview}
-            onClientesRefresh={onClientesRefresh}
-            onClienteCatalogUpsert={onClienteCatalogUpsert}
-            clientesMeta={clientesMeta}
-            clientsLoading={Boolean(catalogLoadingStates.clientsLoading)}
-            clientsStatus={catalogStatuses.clientes || 'idle'}
-            clientsError={catalogErrors.clientes || ''}
-            pendingContextLoading={pendingOrderContextState.loading}
-            pendingContextMessage={pendingOrderContextState.message}
-            onNotify={onNotify}
-          />
         </div>
       ) : null}
       {registrarPagoOpen ? (

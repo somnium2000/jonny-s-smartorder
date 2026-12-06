@@ -61,6 +61,7 @@ const departmentPriority = (name) => {
 };
 
 export default function VentaComposerCatalog({
+  hidden = false,
   composer,
   catalogLoading,
   catalogStatus = 'idle',
@@ -144,7 +145,7 @@ export default function VentaComposerCatalog({
   }).length;
 
   return (
-    <div className="ventas-create-modal__catalog ventas-caja-layout__catalog">
+    <div className="ventas-create-modal__catalog ventas-caja-layout__catalog" hidden={hidden}>
       <div className={`ventas-catalog-navigation ${hasCategoryFilters ? 'has-filters' : ''}`}>
         <div className="ventas-catalog-tabs" aria-label="Catálogos de Caja">
           {catalogTabs.map((tab) => (

@@ -327,6 +327,7 @@ export const useVentaComposer = ({
   allowSucursalAutoSelection = true,
   onDepartmentDemand,
   catalogsEnabled = true,
+  catalogsEnabledSucursalId = null,
   clientes,
   recetas,
   descuentosCatalogo,
@@ -504,7 +505,9 @@ export const useVentaComposer = ({
   }, [cajaSucursalStorageKey]);
 
   useEffect(() => {
-    const shouldLoadExtras = catalogsEnabled && (state.activeCatalog === 'EXTRAS' || extrasModal.open);
+    const shouldLoadExtras = catalogsEnabled
+      && (!catalogsEnabledSucursalId || Number(selectedSucursalId) === Number(catalogsEnabledSucursalId))
+      && (state.activeCatalog === 'EXTRAS' || extrasModal.open);
     if (!selectedSucursalId) {
       globalExtrasAbortRef.current?.abort();
       setGlobalExtrasCatalog({
@@ -599,7 +602,7 @@ export const useVentaComposer = ({
     return () => {
       controller.abort();
     };
-  }, [cajaSucursalStorageKey, catalogsEnabled, extrasModal.open, globalExtrasRetryToken, selectedSucursalCacheKey, selectedSucursalId, state.activeCatalog]);
+  }, [cajaSucursalStorageKey, catalogsEnabled, catalogsEnabledSucursalId, extrasModal.open, globalExtrasRetryToken, selectedSucursalCacheKey, selectedSucursalId, state.activeCatalog]);
 
   useEffect(() => {
     setExtrasModal((current) => {

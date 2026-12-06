@@ -386,7 +386,7 @@ const NavbarTabs = ({ config, onMoreOpenChange }) =>
     />
   ) : null;
 
-const Navbar = ({ showMainMenuButton = false, isMainMenuOpen = false, onOpenMainMenu }) => {
+const Navbar = ({ showMainMenuButton = false, isMainMenuOpen = false, onOpenMainMenu, mainMenuButtonRef }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [isGearMenuOpen, setIsGearMenuOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
@@ -931,6 +931,7 @@ const Navbar = ({ showMainMenuButton = false, isMainMenuOpen = false, onOpenMain
           <button
             type="button"
             className="top-navbar__caja-menu"
+            ref={mainMenuButtonRef}
             onClick={onOpenMainMenu}
             aria-label="Abrir menú principal"
             aria-controls="sidebar-menu-principal"
