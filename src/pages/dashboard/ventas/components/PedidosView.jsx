@@ -1,6 +1,7 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import AppSelect from '../../../../components/common/AppSelect';
 import ventasService from '../../../../services/ventasService';
+import sucursalesService from '../../../../services/sucursalesService';
 import { createCocinaAudioManager } from '../../cocina/utils/cocinaAudio';
 import { formatCurrency, normalizeVentaDetail } from '../utils/ventasHelpers';
 import { canCobrarPedido, isPedidoPendientePago, normalizePaymentCode } from '../utils/pedidosPendientesHelpers.mjs';
@@ -16,8 +17,10 @@ import {
 import PedidosEmptyState from './PedidosEmptyState';
 import VentaRegistrarPagoPedidoModal from './VentaRegistrarPagoPedidoModal';
 import VentaDetalleModal from './VentaDetalleModal';
+import CuentasAbiertasView from './CuentasAbiertasView';
 import VentasToast from './VentasToast';
 import { createPollingRequestCoordinator } from '../../../../utils/pollingRequestCoordinator.mjs';
+import { resolveActivePaymentSessionId } from '../utils/resolveActivePaymentSessionId.mjs';
 
 const PEDIDOS_POLL_DELAY_MS = 8_000;
 const PEDIDOS_POLL_MAX_DELAY_MS = 60_000;
@@ -125,21 +128,9 @@ const toPositiveId = (value) => {
 // /ventas/caja/bootstrap si es positiva, corresponde a la sucursal
 // efectiva, esta abierta, y pertenece o autoriza al usuario autenticado
 // segun la respuesta del backend (responsable o con rol de participacion).
-export const resolveActivePaymentSessionId = (sesionCaja, { idSucursal, idUsuario } = {}) => {
-  const idSesion = toPositiveId(sesionCaja?.id_sesion_caja);
-  if (!idSesion) return null;
-  const idSucursalSesion = toPositiveId(sesionCaja?.id_sucursal);
-  if (idSucursal && idSucursalSesion && idSucursalSesion !== idSucursal) return null;
-  const estado = String(sesionCaja?.estado_codigo || 'ABIERTA').trim().toUpperCase();
-  if (estado !== 'ABIERTA') return null;
-  const idResponsable = toPositiveId(sesionCaja?.id_usuario_responsable);
-  const rolParticipacion = String(sesionCaja?.rol_participacion || sesionCaja?.rol_codigo || '').trim();
-  if (idResponsable && idUsuario && idResponsable !== idUsuario && !rolParticipacion) return null;
-  return idSesion;
-};
-
 const normalizePedidoForPagoModal = (pedido) => ({
   id_pedido: Number(pedido?.id_pedido ?? 0) || null,
+  id_cuenta_abierta: toPositiveId(pedido?.id_cuenta_abierta),
   codigo_venta_operativo: buildPedidoVisibleCode(pedido),
   codigo_venta: buildPedidoVisibleCode(pedido),
   codigo_pedido: buildPedidoVisibleCode(pedido),
@@ -232,8 +223,16 @@ export default function PedidosView({
   canPrintVenta = false,
   onPrintFactura,
   onPrintComanda,
-  onSuccessfulPendingOrderPaymentPrint
+  onSuccessfulPendingOrderPaymentPrint,
+  onAccountOrderConfirmed,
+  onAccountChargeConfirmed,
+  onPrepareAccountChargePrint,
+  onStartAccount
 }) {
+  const [section, setSection] = useState(() =>
+    window.sessionStorage.getItem('ventas.pedidos.section') === 'cuentas' ? 'cuentas' : 'pedidos');
+  const [selectedAccountId, setSelectedAccountId] = useState(null);
+  useEffect(() => { window.sessionStorage.setItem('ventas.pedidos.section', section); }, [section]);
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
   const [pedidos, setPedidos] = useState([]);
@@ -254,6 +253,7 @@ export default function PedidosView({
   const [ventaDetailModal, setVentaDetailModal] = useState({ open: false, venta: null });
   const [ventaDetailLoading, setVentaDetailLoading] = useState(false);
   const [selectedSucursalId, setSelectedSucursalId] = useState(null);
+  const [pedidosSucursales, setPedidosSucursales] = useState([]);
   const [activeLaneKey, setActiveLaneKey] = useState(() => {
     if (typeof window === 'undefined') return 'pending';
     const stored = window.localStorage.getItem(PEDIDOS_ACTIVE_LANE_STORAGE_KEY);
@@ -288,7 +288,17 @@ export default function PedidosView({
     return pedidosCoordinatorRef.current.getCurrent();
   }, []);
 
-  const sucursalOptions = useMemo(() => buildSucursalOptions(sucursales), [sucursales]);
+  useEffect(() => {
+    if (!isSuperAdmin || sucursales.length) return undefined;
+    let active = true;
+    sucursalesService.getAll().then((rows) => {
+      if (active) setPedidosSucursales(Array.isArray(rows)
+        ? rows.filter((row) => [true, 'true', 1, '1'].includes(row?.estado)) : []);
+    }).catch(() => { if (active) setPedidosSucursales([]); });
+    return () => { active = false; };
+  }, [isSuperAdmin, sucursales]);
+  const availableSucursales = sucursales.length ? sucursales : pedidosSucursales;
+  const sucursalOptions = useMemo(() => buildSucursalOptions(availableSucursales), [availableSucursales]);
   const selectedSucursalIsValid = useMemo(
     () => Boolean(
       toPositiveId(selectedSucursalId) &&
@@ -645,6 +655,11 @@ export default function PedidosView({
   const openPagoPedidoModal = useCallback((pedido) => {
     const normalized = normalizePedidoForPagoModal(pedido);
     if (!normalized.id_pedido) return;
+    if (normalized.id_cuenta_abierta) {
+      setSelectedAccountId(normalized.id_cuenta_abierta);
+      setSection('cuentas');
+      return;
+    }
     setPagoPedidoModal({ open: true, pedido: normalized });
   }, []);
 
@@ -985,9 +1000,38 @@ export default function PedidosView({
   );
 
   const selectedSucursalName = useMemo(() => {
-    const match = sucursales.find((sucursal) => Number(sucursal.id_sucursal) === Number(effectiveSucursalId));
+    const match = availableSucursales.find((sucursal) => Number(sucursal.id_sucursal) === Number(effectiveSucursalId));
     return match?.nombre_sucursal || '';
-  }, [effectiveSucursalId, sucursales]);
+  }, [availableSucursales, effectiveSucursalId]);
+
+  const openCuentaForPedido = useCallback((pedido) => {
+    const idCuenta = toPositiveId(pedido?.id_cuenta_abierta);
+    if (!idCuenta) return;
+    setSelectedAccountId(idCuenta);
+    setSection('cuentas');
+  }, []);
+
+  const scopeControl = isSuperAdmin ? (
+    <AppSelect
+      label="Sucursal"
+      value={selectedSucursalId ? String(selectedSucursalId) : ''}
+      options={sucursalOptions}
+      onChange={(value) => {
+        const nextId = toPositiveId(value);
+        pollingCoordinatorRef.current.reset();
+        forbiddenErrorKeyRef.current = '';
+        setErrorMessage('');
+        commitPedidos([]);
+        setSelectedAccountId(null);
+        setSelectedSucursalId(nextId);
+      }}
+      placeholder="Selecciona sucursal"
+      className="app-select--warm app-select--compact ventas-pedidos-sucursal-select"
+      disabled={sucursalOptions.length === 0}
+    />
+  ) : selectedSucursalName ? (
+    <span className="ventas-pedidos-scope"><i className="bi bi-shop" />{selectedSucursalName}</span>
+  ) : null;
 
   const effectivePagoSucursalId = toPositiveId(pagoPedidoModal.pedido?.id_sucursal) || effectiveSucursalId;
   const lanes = useMemo(() => ([
@@ -1007,6 +1051,7 @@ export default function PedidosView({
           busy={actionBusyId === pedido.id_pedido}
           onSendKitchen={() => handleStateChange(pedido.id_pedido, 'EN_COCINA')}
           onCobrar={() => openPagoPedidoModal(pedido)}
+          onViewAccount={() => openCuentaForPedido(pedido)}
           onViewDetail={() => openPedidoDetail(pedido)}
         />
       )
@@ -1026,6 +1071,7 @@ export default function PedidosView({
           pedido={pedido}
           busy={actionBusyId === pedido.id_pedido}
           onCobrar={() => openPagoPedidoModal(pedido)}
+          onViewAccount={() => openCuentaForPedido(pedido)}
           onViewDetail={() => openPedidoDetail(pedido)}
         />
       )
@@ -1047,6 +1093,7 @@ export default function PedidosView({
           onComplete={() => handleCompletePedido(pedido)}
           onNoEntregado={() => handleNoEntregadoPedido(pedido)}
           onCobrar={() => openPagoPedidoModal(pedido)}
+          onViewAccount={() => openCuentaForPedido(pedido)}
           onViewDetail={() => openPedidoDetail(pedido)}
         />
       )
@@ -1059,12 +1106,35 @@ export default function PedidosView({
     handleStateChange,
     listos,
     openPagoPedidoModal,
+    openCuentaForPedido,
     openPedidoDetail,
     pendientes
   ]);
 
   return (
     <div className="ventas-page ventas-pedidos-page">
+      <div className="ventas-pedidos-section-tabs" role="tablist" aria-label="Secciones de Pedidos">
+        <button type="button" role="tab" aria-selected={section === 'pedidos'}
+          className={`ventas-pedidos-section-tabs__item${section === 'pedidos' ? ' is-active' : ''}`}
+          onClick={() => setSection('pedidos')}>Pedidos</button>
+        <button type="button" role="tab" aria-selected={section === 'cuentas'}
+          className={`ventas-pedidos-section-tabs__item${section === 'cuentas' ? ' is-active' : ''}`}
+          onClick={() => setSection('cuentas')}>Cuentas abiertas</button>
+      </div>
+      {section === 'cuentas' ? <CuentasAbiertasView
+        idSucursal={effectiveSucursalId}
+        idUsuario={userId}
+        initialAccountId={selectedAccountId}
+        scopeControl={scopeControl}
+        sessionId={paymentSessionId}
+        sessionLoading={paymentSessionLoading}
+        sessionError={paymentSessionError}
+        onStartAccount={onStartAccount}
+        onOrderConfirmed={onAccountOrderConfirmed}
+        onChargeConfirmed={onAccountChargeConfirmed}
+        onPrepareChargePrint={onPrepareAccountChargePrint}
+      /> : null}
+      {section === 'pedidos' ? (
       <section className="ventas-pedidos-board">
         <header className="ventas-pedidos-header">
           <div className="ventas-pedidos-header__title">
@@ -1089,28 +1159,7 @@ export default function PedidosView({
               />
             </label>
 
-            {isSuperAdmin ? (
-              <AppSelect
-                value={selectedSucursalId ? String(selectedSucursalId) : ''}
-                options={sucursalOptions}
-                onChange={(value) => {
-                  const nextId = toPositiveId(value);
-                  pollingCoordinatorRef.current.reset();
-                  forbiddenErrorKeyRef.current = '';
-                  setErrorMessage('');
-                  commitPedidos([]);
-                  setSelectedSucursalId(nextId);
-                }}
-                placeholder="Selecciona sucursal"
-                className="app-select--warm app-select--compact ventas-pedidos-sucursal-select"
-                disabled={sucursalOptions.length === 0}
-              />
-            ) : selectedSucursalName ? (
-              <span className="ventas-pedidos-scope">
-                <i className="bi bi-shop" />
-                {selectedSucursalName}
-              </span>
-            ) : null}
+            {scopeControl}
 
             <button
               className="ventas-pedidos-refresh"
@@ -1171,6 +1220,7 @@ export default function PedidosView({
           ))}
         </div>
       </section>
+      ) : null}
 
       <ConfirmActionModal
         open={confirmDialog.open}
@@ -1234,7 +1284,7 @@ function PedidoLane({ tone, title, count, emptyTitle, emptyDescription, pedidos,
   );
 }
 
-function PedidoCard({ pedido, busy = false, onSendKitchen, onComplete, onNoEntregado, onCobrar, onViewDetail }) {
+function PedidoCard({ pedido, busy = false, onSendKitchen, onComplete, onNoEntregado, onCobrar, onViewDetail, onViewAccount }) {
   const clienteName = pedido?.nombres_cliente
     ? `${pedido.nombres_cliente} ${pedido.apellidos_cliente || ''}`.trim()
     : String(pedido?.nombre_contacto || 'Consumidor final').trim();
@@ -1247,6 +1297,7 @@ function PedidoCard({ pedido, busy = false, onSendKitchen, onComplete, onNoEntre
   const orderCode = buildPedidoOrderCode(pedido);
   const pendingPago = isPedidoPendientePago(pedido);
   const puedeCobrar = canCobrarPedido(pedido);
+  const idCuenta = toPositiveId(pedido?.id_cuenta_abierta);
   const requiereCocina = pedido?.requiere_cocina === true;
   const requiereRevision = pedido?.requiere_revision === true;
   const kdsVencido = isPedidoKdsVencido(pedido);
@@ -1270,6 +1321,7 @@ function PedidoCard({ pedido, busy = false, onSendKitchen, onComplete, onNoEntre
               </span>
             ) : null}
             {hasCuentaDividida ? <span className="ventas-pedidos-card__badge is-split">Cuenta dividida</span> : null}
+            {idCuenta ? <span className="ventas-pedidos-card__badge is-payment">Cuenta #{idCuenta}</span> : null}
             {pendingPago ? <span className="ventas-pedidos-card__badge is-payment">Pago pendiente</span> : null}
             {requiereRevision ? <span className="ventas-pedidos-card__badge is-overdue">Requiere revision</span> : null}
             {kdsVencido ? <span className="ventas-pedidos-card__badge is-overdue">Retrasado</span> : null}
@@ -1312,6 +1364,9 @@ function PedidoCard({ pedido, busy = false, onSendKitchen, onComplete, onNoEntre
           <i className="bi bi-eye" />
           Ver detalle
         </button>
+
+        {idCuenta ? <button className="ventas-pedidos-card__action ventas-pedidos-card__action--secondary ventas-pedidos-card__btn is-secondary"
+          onClick={onViewAccount} disabled={busy} type="button">Ver cuenta</button> : null}
 
         {puedeCobrar ? (
           <button

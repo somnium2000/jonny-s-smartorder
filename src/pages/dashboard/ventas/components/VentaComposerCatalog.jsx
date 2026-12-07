@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { FaImage } from 'react-icons/fa';
-import AppSelect from '../../../../components/common/AppSelect';
 import { isSaleBlockedByStock } from '../../../../modules/ventas/utils/ventasStockPolicy';
 import { resolveInventarioImageUrl } from '../../../../utils/inventarioImagenes';
 import { CATALOG_TABS } from '../hooks/useVentaComposer';
@@ -49,7 +48,20 @@ const buildResultsLabel = (catalogKey, count) => {
   return `${count} ${count === 1 ? 'producto' : 'productos'}`;
 };
 
+const CATALOG_TAB_ORDER = ['PRODUCTOS', 'RECETAS', 'EXTRAS', 'DESCUENTOS'];
+const departmentPriority = (name) => {
+  const normalized = String(name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toUpperCase();
+  if (normalized === 'ALITAS') return 0;
+  if (normalized === 'COMBOS') return 1;
+  return 2;
+};
+
 export default function VentaComposerCatalog({
+  hidden = false,
   composer,
   catalogLoading,
   catalogStatus = 'idle',
@@ -57,13 +69,19 @@ export default function VentaComposerCatalog({
   catalogErrors = {},
   onRetry
 }) {
-  const [filterOpen, setFilterOpen] = useState(false);
   const [showOutOfStock, setShowOutOfStock] = useState(false);
-  const searchWrapRef = useRef(null);
   const isDiscountCatalog = composer.activeCatalog === 'DESCUENTOS';
-  const catalogTabs = composer.canApplyDiscount
+  const catalogTabs = (composer.canApplyDiscount
     ? [...CATALOG_TABS, { key: 'DESCUENTOS', label: 'Descuentos', icon: 'bi bi-tags' }]
-    : CATALOG_TABS;
+    : CATALOG_TABS).sort((a, b) => CATALOG_TAB_ORDER.indexOf(a.key) - CATALOG_TAB_ORDER.indexOf(b.key));
+  const categoryFilters = composer.activeCatalog === 'PRODUCTOS'
+    ? composer.categorias.map((row) => ({ id: row.id_categoria_producto, label: row.nombre_categoria }))
+    : composer.activeCatalog === 'RECETAS'
+      ? [...composer.tiposDepartamento]
+          .sort((a, b) => departmentPriority(a.nombre_tipo_departamento) - departmentPriority(b.nombre_tipo_departamento))
+          .map((row) => ({ id: row.id_tipo_departamento, label: row.nombre_tipo_departamento }))
+      : [];
+  const hasCategoryFilters = ['PRODUCTOS', 'RECETAS'].includes(composer.activeCatalog);
   const discountCatalogRows = Array.isArray(composer.discountCatalogRows)
     ? composer.discountCatalogRows
     : [];
@@ -84,25 +102,13 @@ export default function VentaComposerCatalog({
         : 'Buscar items con descuento...';
 
   useEffect(() => {
-    if (!filterOpen) return undefined;
-    const handleOutsideClick = (event) => {
-      if (searchWrapRef.current && !searchWrapRef.current.contains(event.target)) {
-        setFilterOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, [filterOpen]);
-
-  useEffect(() => {
     if (composer.canApplyDiscount || composer.activeCatalog !== 'DESCUENTOS') return;
     composer.setActiveCatalog('PRODUCTOS');
   }, [composer]);
 
   const handleClearFilters = () => {
     composer.setSearch('');
-    composer.setActiveCategory('all');
-    setFilterOpen(false);
+    if (hasCategoryFilters) composer.setActiveCategory('all');
   };
 
   const resolveImageUrl = (row) => {
@@ -139,22 +145,60 @@ export default function VentaComposerCatalog({
   }).length;
 
   return (
-    <div className="ventas-create-modal__catalog ventas-caja-layout__catalog">
-      <div className="ventas-catalog__topbar ventas-catalog-toolbar ventas-catalog-compact-toolbar">
-        <AppSelect
-          value={composer.activeCatalog}
-          options={catalogTabs.map((tab) => ({
-            value: tab.key,
-            label: tab.label
-          }))}
-          onChange={composer.setActiveCatalog}
-          placeholder="Selecciona catalogo"
-          className="ventas-catalog-dropdown app-select--compact app-select--warm"
-        />
+    <div className="ventas-create-modal__catalog ventas-caja-layout__catalog" hidden={hidden}>
+      <div className={`ventas-catalog-navigation ${hasCategoryFilters ? 'has-filters' : ''}`}>
+        <div className="ventas-catalog-tabs" aria-label="Catálogos de Caja">
+          {catalogTabs.map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              className={`ventas-catalog-tab ${composer.activeCatalog === tab.key ? 'is-selected' : ''}`}
+              aria-pressed={composer.activeCatalog === tab.key}
+              data-testid="ventas-catalog-tab"
+              data-catalog-tab={tab.key}
+              onClick={() => composer.setActiveCatalog(tab.key)}
+            >
+              <i className={tab.icon} aria-hidden="true" />
+              <span>{tab.label}</span>
+            </button>
+          ))}
+        </div>
 
-        <div className="ventas-catalog__search-wrap" ref={searchWrapRef}>
+        {hasCategoryFilters ? (
+          <div className="ventas-catalog-filters" aria-label={composer.activeCatalog === 'PRODUCTOS' ? 'Categorías de productos' : 'Departamentos de recetas'}>
+            <button
+              type="button"
+              className={`ventas-catalog-filter ${composer.activeCategory === 'all' ? 'is-selected' : ''}`}
+              aria-pressed={composer.activeCategory === 'all'}
+              data-testid="ventas-catalog-filter"
+              data-filter-id="all"
+              onClick={() => composer.setActiveCategory('all')}
+            >
+              Todos
+            </button>
+            {categoryFilters.map((category) => {
+              const isSelected = String(composer.activeCategory) === String(category.id);
+              return (
+                <button
+                  key={category.id}
+                  type="button"
+                  className={`ventas-catalog-filter ${isSelected ? 'is-selected' : ''}`}
+                  aria-pressed={isSelected}
+                  data-testid="ventas-catalog-filter"
+                  data-filter-id={category.id}
+                  onClick={() => composer.setActiveCategory(String(category.id))}
+                >
+                  {category.label}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+
+        <div className="ventas-catalog__search-wrap">
           <label className="ventas-catalog-search-field">
             <i className="bi bi-search" aria-hidden="true" />
+            <span className="visually-hidden">Buscar en {catalogTabs.find((tab) => tab.key === composer.activeCatalog)?.label || 'catálogo'}</span>
             <input
               type="search"
               className="ventas-catalog__search-input"
@@ -164,18 +208,6 @@ export default function VentaComposerCatalog({
               onKeyDown={composer.handleSearchKeyDown}
             />
           </label>
-
-          {!isDiscountCatalog && !isExtrasCatalog ? (
-            <button
-              type="button"
-              className={`ventas-catalog__search-btn ${filterOpen ? 'is-active' : ''}`}
-              onClick={() => setFilterOpen((current) => !current)}
-              aria-label="Abrir filtros"
-              title="Filtrar catalogo"
-            >
-              <i className="bi bi-sliders" />
-            </button>
-          ) : null}
 
           {hasFilters ? (
             <button
@@ -189,62 +221,6 @@ export default function VentaComposerCatalog({
             </button>
           ) : null}
 
-          {!isDiscountCatalog && !isExtrasCatalog && filterOpen ? (
-            <div className="ventas-catalog__search-popup">
-              <div className="ventas-catalog__categories-list">
-                <div className="ventas-catalog__categories-label">
-                  {composer.activeCatalog === 'PRODUCTOS' ? 'FILTRAR POR CATEGORIA:' : 'FILTRAR POR DEPARTAMENTO:'}
-                </div>
-                <button
-                  type="button"
-                  className={`ventas-catalog__category-item ${composer.activeCategory === 'all' ? 'is-selected' : ''}`}
-                  onClick={() => {
-                    composer.setActiveCategory('all');
-                    setFilterOpen(false);
-                  }}
-                >
-                  <span>{composer.activeCatalog === 'PRODUCTOS' ? 'Todos los productos' : 'Todos los departamentos'}</span>
-                  {composer.activeCategory === 'all' ? <i className="bi bi-check2" /> : null}
-                </button>
-
-                {composer.activeCatalog === 'PRODUCTOS'
-                  ? composer.categorias.map((categoria) => {
-                      const isSelected = String(composer.activeCategory) === String(categoria.id_categoria_producto);
-                      return (
-                        <button
-                          key={categoria.id_categoria_producto}
-                          type="button"
-                          className={`ventas-catalog__category-item ${isSelected ? 'is-selected' : ''}`}
-                          onClick={() => {
-                            composer.setActiveCategory(String(categoria.id_categoria_producto));
-                            setFilterOpen(false);
-                          }}
-                        >
-                          <span>{categoria.nombre_categoria}</span>
-                          {isSelected ? <i className="bi bi-check2" /> : null}
-                        </button>
-                      );
-                    })
-                  : composer.tiposDepartamento.map((tipo) => {
-                      const isSelected = String(composer.activeCategory) === String(tipo.id_tipo_departamento);
-                      return (
-                        <button
-                          key={tipo.id_tipo_departamento}
-                          type="button"
-                          className={`ventas-catalog__category-item ${isSelected ? 'is-selected' : ''}`}
-                          onClick={() => {
-                            composer.setActiveCategory(String(tipo.id_tipo_departamento));
-                            setFilterOpen(false);
-                          }}
-                        >
-                          <span>{tipo.nombre_tipo_departamento}</span>
-                          {isSelected ? <i className="bi bi-check2" /> : null}
-                        </button>
-                      );
-                    })}
-              </div>
-            </div>
-          ) : null}
         </div>
       </div>
 

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import AppSelect from '../../../../components/common/AppSelect';
+import VentaPaymentMethods from './VentaPaymentMethods';
 import ventasService from '../../../../services/ventasService';
 import { PAYMENT_OPTIONS } from '../hooks/useVentaComposer';
 import ClienteQuickCreateModal from './ClienteQuickCreateModal';
@@ -98,9 +100,14 @@ const buildClienteHelperText = (cliente = {}) => {
 
 export default function VentaFinalizarOperacionModal({
   open,
+  inline = false,
+  checkoutActionHost = null,
+  blocked = false,
+  panelRef = null,
   composer,
   saving,
   onClose,
+  onCompleted,
   onCreatePedidoPendiente,
   onDeliveryCostChange,
   onClientesRefresh,
@@ -147,9 +154,9 @@ export default function VentaFinalizarOperacionModal({
   const isSubmitting = saving || paidSubmitting || pendingSubmitting;
   const resetPaymentDraft = composer.resetPaymentDraft;
   const handleModalClose = useCallback(() => {
-    resetPaymentDraft?.();
+    if (!inline) resetPaymentDraft?.();
     onClose();
-  }, [onClose, resetPaymentDraft]);
+  }, [inline, onClose, resetPaymentDraft]);
 
   const deliveryCost = useMemo(() => {
     if (!String(delivery.costo_envio || '').trim()) return 0;
@@ -174,8 +181,10 @@ export default function VentaFinalizarOperacionModal({
   useEffect(() => {
     if (!open) {
       lastClientSearchRequestRef.current = null;
-      setClientSearch('');
-      void onClientesRefresh?.({ search: '', limit: 100, noCache: true });
+      if (!inline) {
+        setClientSearch('');
+        void onClientesRefresh?.({ search: '', limit: 100, noCache: true });
+      }
       return undefined;
     }
     const query = clientSearch.trim();
@@ -184,7 +193,7 @@ export default function VentaFinalizarOperacionModal({
       void requestClientes(query).catch(() => null);
     }, query ? 250 : 0);
     return () => clearTimeout(timer);
-  }, [clientSearch, onClientesRefresh, open, requestClientes]);
+  }, [clientSearch, inline, onClientesRefresh, open, requestClientes]);
 
   useEffect(() => {
     if (!open) return;
@@ -252,7 +261,7 @@ export default function VentaFinalizarOperacionModal({
   }, [handleModalClose, isSubmitting, open]);
 
   useEffect(() => {
-    if (open) return;
+    if (open || inline) return;
     paidSubmittingRef.current = false;
     pendingSubmittingRef.current = false;
     setPaidSubmitting(false);
@@ -268,7 +277,7 @@ export default function VentaFinalizarOperacionModal({
     setDelivery(DELIVERY_INITIAL);
     setPhoneSaveDialog({ open: false, pendingAction: '', telefono: '', cliente: null, saving: false, error: '' });
     setPhoneSaveSuccessDialog({ open: false, pendingAction: '', telefono: '' });
-  }, [open]);
+  }, [inline, open]);
 
   useEffect(() => {
     if (!open || !paidErrorPendingRef.current || !composer.submitError) return;
@@ -414,7 +423,8 @@ export default function VentaFinalizarOperacionModal({
       });
       if (response) {
         paidErrorPendingRef.current = false;
-        onClose();
+        if (onCompleted) onCompleted();
+        else onClose();
       }
     } finally {
       paidSubmittingRef.current = false;
@@ -470,7 +480,8 @@ export default function VentaFinalizarOperacionModal({
       setDelivery(DELIVERY_INITIAL);
       lastAutoPhoneRef.current = '';
       onDeliveryCostChange?.(0);
-      onClose();
+      if (onCompleted) onCompleted();
+      else onClose();
     } catch (error) {
       if (isGenericComplementError(error) && typeof composer.validateComplementosForPending === 'function') {
         const blockedByComposer = !composer.validateComplementosForPending({ openSelector: true });
@@ -535,8 +546,11 @@ export default function VentaFinalizarOperacionModal({
       ];
   const paymentOptions = PAYMENT_OPTIONS.map((option) => ({
     value: option.key,
-    label: option.label
+    label: inline && option.key === 'transferencia' ? 'Transferencia' : option.label
   }));
+  const paymentLabel = inline && selectedPayment.key === 'transferencia'
+    ? 'Transferencia'
+    : selectedPayment.label;
   const discountOptions = [
     { value: '', label: 'Sin descuento' },
     ...composer.descuentoGlobalOptions.map((discount) => ({
@@ -606,14 +620,17 @@ export default function VentaFinalizarOperacionModal({
 
   return (
     <div
-      className="ventas-modal-backdrop ventas-finalizar-modal-backdrop"
-      role="presentation"
-      style={composer.complementModal.open ? { zIndex: 4100 } : undefined}
+      className={inline ? 'ventas-finalizar-inline' : 'ventas-modal-backdrop ventas-finalizar-modal-backdrop'}
+      role={inline ? undefined : 'presentation'}
+      inert={blocked ? true : undefined}
+      style={!inline && composer.complementModal.open ? { zIndex: 4100 } : undefined}
     >
       <section
+        ref={panelRef}
         className="ventas-modal-card ventas-finalizar-modal"
-        role="dialog"
-        aria-modal="true"
+        role={inline ? 'region' : 'dialog'}
+        tabIndex={inline ? -1 : undefined}
+        aria-modal={inline ? undefined : true}
         aria-labelledby="ventas-finalizar-title"
         onClick={(event) => event.stopPropagation()}
       >
@@ -627,8 +644,8 @@ export default function VentaFinalizarOperacionModal({
               <p>Revisa los datos de la venta y selecciona como deseas completarla.</p>
             </div>
           </div>
-          <button type="button" className="ventas-modal__close-btn" onClick={handleModalClose} disabled={isSubmitting} aria-label="Cerrar">
-            <i className="bi bi-x-lg" />
+          <button type="button" className="ventas-modal__close-btn" onClick={handleModalClose} disabled={isSubmitting} aria-label={inline ? 'Volver al catálogo' : 'Cerrar'}>
+            <i className={`bi ${inline ? 'bi-arrow-left' : 'bi-x-lg'}`} aria-hidden="true" />
           </button>
         </header>
 
@@ -667,6 +684,95 @@ export default function VentaFinalizarOperacionModal({
 
           <div className="ventas-finalizar-modal__workspace">
             <div className="ventas-finalizar-modal__form-column">
+          {activeTab === 'pagar' ? (
+            <section className="ventas-finalizar-modal__section">
+              <div className="ventas-finalizar-modal__section-heading">
+                <span><i className="bi bi-credit-card-2-front" /></span>
+                <div><strong>Pago</strong><small>Selecciona el metodo y completa sus datos.</small></div>
+              </div>
+              <div className="ventas-finalizar-modal__grid">
+                <div className="ventas-finalizar-modal__field-wide">
+                  <span className="ventas-finalizar-modal__field-label">Método de pago</span>
+                  <VentaPaymentMethods className="ventas-finalizar-modal__choice-row"
+                    options={paymentOptions} value={composer.paymentMethod} onChange={composer.setPaymentMethod} />
+                </div>
+
+                {composer.canApplyDiscount ? (
+                  <AppSelect
+                    label="Descuento"
+                    value={composer.selectedDiscountId}
+                    options={discountOptions}
+                    onChange={composer.setSelectedDiscountId}
+                    className="app-select--compact app-select--warm"
+                  />
+                ) : null}
+
+                {composer.paymentMethod === 'efectivo' ? (
+                  <div className="ventas-finalizar-inline__cash-field">
+                    <label className="ventas-create-modal__field">
+                      <span>Monto recibido</span>
+                      <div className="ventas-finalizar-modal__money-field">
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={composer.cashReceived}
+                          data-testid="ventas-pago-monto-recibido"
+                          placeholder="0.00"
+                          onChange={handleCashReceivedChange}
+                          className="ventas-finalizar-modal__money-input"
+                        />
+                      </div>
+                    </label>
+                    {inline ? (
+                      <button
+                        type="button"
+                        className="ventas-finalizar-inline__exact"
+                        onClick={() => composer.setCashReceived(composer.total.toFixed(2))}
+                      >
+                        Monto exacto
+                      </button>
+                    ) : null}
+                  </div>
+                ) : (
+                  <label className="ventas-create-modal__field">
+                    <span>Referencia</span>
+                    <input
+                      type="text"
+                      value={composer.referenciaPago}
+                      onChange={(event) => composer.setReferenciaPago(event.target.value)}
+                      required
+                    />
+                  </label>
+                )}
+
+                <div className="ventas-finalizar-modal__payment-summary">
+                  <span><i className={selectedPayment.icon} /> {paymentLabel}</span>
+                  <strong>
+                    {composer.paymentMethod === 'efectivo'
+                      ? `Cambio: ${composer.formatCurrency(composer.change)}`
+                      : composer.referenciaPago.trim() ? 'Referencia registrada' : 'Referencia requerida'}
+                  </strong>
+                </div>
+              </div>
+            </section>
+          ) : (
+            <section className="ventas-finalizar-modal__section">
+              <div className="ventas-finalizar-modal__section-heading">
+                <span><i className="bi bi-clock-history" /></span>
+                <div><strong>Pago pendiente</strong><small>El pedido quedara abierto hasta registrar su pago.</small></div>
+              </div>
+              <label className="ventas-create-modal__field">
+                <span>Observacion pago</span>
+                <input
+                  type="text"
+                  value={contact.observacion_pago}
+                  placeholder="Pagara despues"
+                  onChange={(event) => setContactField('observacion_pago', event.target.value)}
+                />
+              </label>
+            </section>
+          )}
+
           <section className="ventas-finalizar-modal__section">
             <div className="ventas-finalizar-modal__section-heading">
               <span><i className="bi bi-person-vcard" /></span>
@@ -749,21 +855,22 @@ export default function VentaFinalizarOperacionModal({
                 <div><strong>Canal y modalidad</strong><small>Define como se recibio y entregara el pedido.</small></div>
               </div>
 
-              <AppSelect
-                label="Canal"
-                value={contact.canal}
-                options={canalOptions}
-                onChange={(value) => setContactField('canal', value)}
-                className="app-select--compact app-select--warm"
-              />
-
-              <AppSelect
-                label="Modalidad"
-                value={contact.modalidad}
-                options={modalidadOptions}
-                onChange={(value) => setContactField('modalidad', value)}
-                className="app-select--compact app-select--warm"
-              />
+              <div className="ventas-finalizar-modal__field-wide">
+                <span className="ventas-finalizar-modal__field-label">Canal</span>
+                <div className="ventas-finalizar-modal__choice-row" role="group" aria-label="Canal">
+                  {canalOptions.map((option) => <button type="button" key={option.value}
+                    aria-pressed={contact.canal === option.value}
+                    onClick={() => setContactField('canal', option.value)}>{option.label}</button>)}
+                </div>
+              </div>
+              <div className="ventas-finalizar-modal__field-wide">
+                <span className="ventas-finalizar-modal__field-label">Modalidad</span>
+                <div className="ventas-finalizar-modal__choice-row" role="group" aria-label="Modalidad">
+                  {modalidadOptions.map((option) => <button type="button" key={option.value}
+                    aria-pressed={contact.modalidad === option.value}
+                    onClick={() => setContactField('modalidad', option.value)}>{option.label.replaceAll('_', ' ')}</button>)}
+                </div>
+              </div>
 
               <details
                 className="ventas-finalizar-modal__optional ventas-finalizar-modal__field-wide"
@@ -817,85 +924,7 @@ export default function VentaFinalizarOperacionModal({
             </section>
           ) : null}
 
-          {activeTab === 'pagar' ? (
-            <section className="ventas-finalizar-modal__section">
-              <div className="ventas-finalizar-modal__section-heading">
-                <span><i className="bi bi-credit-card-2-front" /></span>
-                <div><strong>Pago</strong><small>Selecciona el metodo y completa sus datos.</small></div>
-              </div>
-              <div className="ventas-finalizar-modal__grid">
-                <AppSelect
-                  label="Metodo de pago"
-                  value={composer.paymentMethod}
-                  options={paymentOptions}
-                  onChange={composer.setPaymentMethod}
-                  className="app-select--compact app-select--warm"
-                />
 
-                {composer.canApplyDiscount ? (
-                  <AppSelect
-                    label="Descuento"
-                    value={composer.selectedDiscountId}
-                    options={discountOptions}
-                    onChange={composer.setSelectedDiscountId}
-                    className="app-select--compact app-select--warm"
-                  />
-                ) : null}
-
-                {composer.paymentMethod === 'efectivo' ? (
-                  <label className="ventas-create-modal__field">
-                    <span>Monto recibido</span>
-                    <div className="ventas-finalizar-modal__money-field">
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        value={composer.cashReceived}
-                        data-testid="ventas-pago-monto-recibido"
-                        placeholder="0.00"
-                        onChange={handleCashReceivedChange}
-                        className="ventas-finalizar-modal__money-input"
-                      />
-                    </div>
-                  </label>
-                ) : (
-                  <label className="ventas-create-modal__field">
-                    <span>Referencia</span>
-                    <input
-                      type="text"
-                      value={composer.referenciaPago}
-                      onChange={(event) => composer.setReferenciaPago(event.target.value)}
-                      required
-                    />
-                  </label>
-                )}
-
-                <div className="ventas-finalizar-modal__payment-summary">
-                  <span><i className={selectedPayment.icon} /> {selectedPayment.label}</span>
-                  <strong>
-                    {composer.paymentMethod === 'efectivo'
-                      ? `Cambio: ${composer.formatCurrency(composer.change)}`
-                      : 'Referencia requerida'}
-                  </strong>
-                </div>
-              </div>
-            </section>
-          ) : (
-            <section className="ventas-finalizar-modal__section">
-              <div className="ventas-finalizar-modal__section-heading">
-                <span><i className="bi bi-clock-history" /></span>
-                <div><strong>Pago pendiente</strong><small>El pedido quedara abierto hasta registrar su pago.</small></div>
-              </div>
-              <label className="ventas-create-modal__field">
-                <span>Observacion pago</span>
-                <input
-                  type="text"
-                  value={contact.observacion_pago}
-                  placeholder="Pagara despues"
-                  onChange={(event) => setContactField('observacion_pago', event.target.value)}
-                />
-              </label>
-            </section>
-          )}
 
           {localError && !submitDialogError ? (
             <div className="ventas-create-modal__error">{localError}</div>
@@ -952,7 +981,7 @@ export default function VentaFinalizarOperacionModal({
             </div>
             <div>
               <span>Metodo de pago</span>
-              <strong>{activeTab === 'pagar' ? selectedPayment.label : 'Pago pendiente'}</strong>
+              <strong>{activeTab === 'pagar' ? paymentLabel : 'Pago pendiente'}</strong>
             </div>
             <div>
               <span>Monto recibido</span>
@@ -976,18 +1005,26 @@ export default function VentaFinalizarOperacionModal({
 
         <footer className="ventas-modal-footer">
           <button type="button" className="btn btn-outline-secondary" onClick={handleModalClose} disabled={isSubmitting}>
-            Cancelar
+            {inline ? 'Volver al catálogo' : 'Cancelar'}
           </button>
           {activeTab === 'pagar' ? (
-            <button type="button" className="btn btn-primary" data-testid="ventas-confirmar-pago" onClick={handlePaidSubmit} disabled={!composer.canSubmit || isSubmitting}>
+            <button type="button" className="btn btn-primary ventas-finalizar-inline__footer-confirm" data-testid="ventas-confirmar-pago" onClick={handlePaidSubmit} disabled={!composer.canSubmit || isSubmitting}>
               {paidSubmitting || saving ? 'Guardando...' : 'Confirmar pago y enviar pedido'}
             </button>
           ) : (
-            <button type="button" className="btn btn-primary" data-testid="ventas-crear-pedido-pendiente" onClick={handlePendingSubmit} disabled={isSubmitting || pendingContextLoading}>
+            <button type="button" className="btn btn-primary ventas-finalizar-inline__footer-confirm" data-testid="ventas-crear-pedido-pendiente" onClick={handlePendingSubmit} disabled={isSubmitting || pendingContextLoading}>
               {pendingContextLoading ? 'Validando caja y usuario...' : pendingSubmitting || saving ? 'Creando...' : 'Crear pedido pendiente'}
             </button>
           )}
         </footer>
+        {inline && checkoutActionHost ? createPortal(
+          <button type="button" className="btn btn-primary ventas-cart-checkout-action__button"
+            onClick={activeTab === 'pagar' ? handlePaidSubmit : handlePendingSubmit}
+            disabled={activeTab === 'pagar' ? !composer.canSubmit || isSubmitting : isSubmitting || pendingContextLoading}>
+            {activeTab === 'pagar' ? (paidSubmitting || saving ? 'Guardando…' : 'Confirmar pago')
+              : (pendingSubmitting || saving ? 'Creando…' : 'Crear pedido pendiente')}
+          </button>, checkoutActionHost
+        ) : null}
       </section>
       <ClienteQuickCreateModal
         open={quickCreateOpen}

@@ -94,6 +94,7 @@ test('Caja espera el encolado post-COMMIT y absorbe su fallo sin repetir el pedi
 
 test('CajaView ofrece recuperacion/verificacion sin reset silencioso ni abandono directo de UNKNOWN', async () => {
   const source = await readFile(new URL('../components/CajaView.jsx', import.meta.url), 'utf8');
+  const checkoutSource = await readFile(new URL('../components/VentaFinalizarOperacionModal.jsx', import.meta.url), 'utf8');
   assert.match(source, /PEDIDO_PENDIENTE_RESULTADO_DESCONOCIDO/);
   assert.match(source, /recoverPedidoPendienteOperation/);
   assert.match(source, /Recuperar pedido/);
@@ -104,7 +105,8 @@ test('CajaView ofrece recuperacion/verificacion sin reset silencioso ni abandono
   // y ventasServicePendingOrderIdempotency.test.mjs para la regla completa.
   assert.doesNotMatch(source, /const handleAbandonPedidoPendiente = /);
   assert.doesNotMatch(source, />\s*Abandonar operación\s*</);
-  assert.match(source, /inert=\{pedidoPendienteComposerGuarded/);
+  assert.match(source, /blocked=\{pedidoPendienteComposerGuarded \|\| composer\.mutationBlocked\}/);
+  assert.match(checkoutSource, /inert=\{blocked \? true : undefined\}/);
   assert.match(source, /pedido-pendiente-storage-degraded-alert/);
   assert.match(source, /pedido-pendiente-storage-invalid-alert/);
   assert.match(source, /pedido-pendiente-scope-mismatch-alert/);

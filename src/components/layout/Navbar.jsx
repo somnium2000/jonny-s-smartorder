@@ -386,7 +386,7 @@ const NavbarTabs = ({ config, onMoreOpenChange }) =>
     />
   ) : null;
 
-const Navbar = () => {
+const Navbar = ({ showMainMenuButton = false, isMainMenuOpen = false, onOpenMainMenu, mainMenuButtonRef }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [isGearMenuOpen, setIsGearMenuOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
@@ -927,6 +927,20 @@ const Navbar = () => {
   return (
     <div className={topNavbarClassName}>
       <div className="top-navbar__left">
+        {showMainMenuButton ? (
+          <button
+            type="button"
+            className="top-navbar__caja-menu"
+            ref={mainMenuButtonRef}
+            onClick={onOpenMainMenu}
+            aria-label="Abrir menú principal"
+            aria-controls="sidebar-menu-principal"
+            aria-expanded={isMainMenuOpen}
+          >
+            <i className="bi bi-list" aria-hidden="true" />
+            <span>Menú</span>
+          </button>
+        ) : null}
         {isDashboard ? (
           <div className="navbar-context" aria-label="Ubicacion actual">
             <span className="navbar-context__eyebrow">Panel Dashboard</span>

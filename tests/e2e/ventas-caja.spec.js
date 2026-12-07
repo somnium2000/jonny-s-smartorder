@@ -26,45 +26,6 @@ const ensureQaOrLocal = (baseURL) => {
   }
 };
 
-const rectanglesIntersect = (first, second, tolerance = GEOMETRY_TOLERANCE_PX) => {
-  const overlapWidth = Math.min(first.x + first.width, second.x + second.width) - Math.max(first.x, second.x);
-  const overlapHeight = Math.min(first.y + first.height, second.y + second.height) - Math.max(first.y, second.y);
-  return overlapWidth > tolerance && overlapHeight > tolerance;
-};
-
-const requireBoundingBox = async (locator, label) => {
-  const box = await locator.boundingBox();
-  expect(box, `${label} debe tener geometria renderizada.`).not.toBeNull();
-  return box;
-};
-
-const expectNoIntersection = async (firstLocator, secondLocator, label, tolerance = GEOMETRY_TOLERANCE_PX) => {
-  const [first, second] = await Promise.all([
-    requireBoundingBox(firstLocator, `${label} - primer elemento`),
-    requireBoundingBox(secondLocator, `${label} - segundo elemento`)
-  ]);
-  expect(rectanglesIntersect(first, second, tolerance), label).toBe(false);
-};
-
-const expectVerticalOrder = async (firstLocator, secondLocator, label, tolerance = GEOMETRY_TOLERANCE_PX) => {
-  const [first, second] = await Promise.all([
-    requireBoundingBox(firstLocator, `${label} - primer elemento`),
-    requireBoundingBox(secondLocator, `${label} - segundo elemento`)
-  ]);
-  expect(first.y + first.height, label).toBeLessThanOrEqual(second.y + tolerance);
-};
-
-const readScrollMetrics = (locator) => locator.evaluate((element) => {
-  const style = getComputedStyle(element);
-  return {
-    clientHeight: element.clientHeight,
-    clientWidth: element.clientWidth,
-    overflowY: style.overflowY,
-    scrollHeight: element.scrollHeight,
-    scrollWidth: element.scrollWidth
-  };
-});
-
 const parseMoney = (value) => {
   const normalized = String(value || '')
     .replace(/[^\d.,-]/g, '')
@@ -234,8 +195,9 @@ const openCaja = async (page) => {
 };
 
 const selectCatalog = async (page, kind) => {
-  await page.locator('.ventas-catalog-dropdown [role="combobox"]').click();
-  await page.getByRole('option', { name: new RegExp(`^${catalogByKind[kind]}$`, 'i') }).click();
+  const tab = page.locator('.ventas-catalog-tabs').getByRole('button', { name: catalogByKind[kind], exact: true });
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByPlaceholder(catalogSearchPlaceholderByKind[kind])).toBeVisible();
 };
 
@@ -416,16 +378,17 @@ const setRecipeQuantity = async (page, quantity) => {
 
 const openFinalize = async (page) => {
   await page.getByTestId('ventas-cart-continuar').click();
-  const modal = page.getByRole('dialog', { name: /Finalizar operacion/i });
-  await expect(modal).toBeVisible();
-  return modal;
+  const checkout = page.getByRole('region', { name: /Finalizar operacion/i });
+  await expect(checkout).toBeVisible();
+  return checkout;
 };
 
 const payNow = async (page) => {
   const modal = await openFinalize(page);
   await modal.getByTestId('ventas-finalizar-tab-pagar').click();
+  await modal.getByText('Agregar datos de contacto', { exact: true }).click();
   await modal.getByTestId('ventas-contacto-telefono').fill('99999999');
-  const totalText = await modal.locator('.ventas-finalizar-modal__total .is-total strong').innerText();
+  const totalText = await modal.locator('[aria-label="Contexto de la venta"] strong').nth(1).innerText();
   await modal.getByTestId('ventas-pago-monto-recibido').fill(parseMoney(totalText).toFixed(2));
   await modal.getByTestId('ventas-confirmar-pago').click();
   await page.waitForLoadState('networkidle').catch(() => null);
@@ -434,6 +397,7 @@ const payNow = async (page) => {
 const createPendingOrder = async (page) => {
   const modal = await openFinalize(page);
   await modal.getByTestId('ventas-finalizar-tab-pendiente').click();
+  await modal.getByText('Agregar datos de contacto', { exact: true }).click();
   await modal.getByTestId('ventas-pendiente-nombre-contacto').fill(`E2E Pendiente ${Date.now()}`);
   await modal.getByTestId('ventas-contacto-telefono').fill('99999999');
   await modal.getByTestId('ventas-crear-pedido-pendiente').click();
@@ -589,113 +553,420 @@ test.describe.serial('Caja: combos y recetas independientes', () => {
   });
 });
 
-test.describe('Caja: Finalizar operacion responsive', () => {
+test.describe('Caja: checkout integrado responsive', () => {
   test.beforeAll(async ({ baseURL }) => {
     ensureLocalOnly(baseURL);
   });
 
-  test('Caja - Finalizar operacion mantiene estructura responsive sin superposiciones en 425x1024', async ({ page }) => {
-    await page.setViewportSize({ width: 425, height: 1024 });
-    await openCaja(page);
-    await addCatalogItem(page, 'PRODUCTO');
-
-    const modal = await openFinalize(page);
-    const body = modal.locator('.ventas-modal-body');
-    const workspace = modal.locator('.ventas-finalizar-modal__workspace');
-    const formColumn = modal.locator('.ventas-finalizar-modal__form-column');
-    const clientSelect = formColumn.locator('.app-select.ventas-finalizar-modal__field-wide');
-    const contactDetails = formColumn.locator('details.ventas-finalizar-modal__optional').filter({
-      hasText: 'Agregar datos de contacto'
-    });
-    const channelHeading = formColumn.locator('.ventas-finalizar-modal__subsection-title');
-    const clientSection = formColumn.locator('.ventas-finalizar-modal__section:has(.ventas-finalizar-modal__subsection-title)');
-    const amountInput = formColumn.getByTestId('ventas-pago-monto-recibido');
-    const amountField = amountInput.locator('..').locator('..');
-    const paymentSection = formColumn.locator('.ventas-finalizar-modal__section:has([data-testid="ventas-pago-monto-recibido"])');
-    const paymentMethodLabel = formColumn.locator('.app-select__label').filter({ hasText: /^Metodo de pago$/i });
-    const paymentMethod = paymentMethodLabel.locator('..');
-    const paymentSummary = formColumn.locator('.ventas-finalizar-modal__payment-summary');
-    const saleSummary = modal.locator('.ventas-finalizar-modal__sale-summary');
-    const statusMessage = saleSummary.locator('.ventas-finalizar-modal__status');
-    const footer = modal.locator('.ventas-modal-footer');
-    const confirmButton = modal.getByTestId('ventas-confirmar-pago');
-    const cancelButton = modal.getByRole('button', { name: /^Cancelar$/i });
-
-    await expect(modal.getByRole('heading', { name: /Finalizar operacion/i })).toBeVisible();
-    await expect(modal.getByTestId('ventas-finalizar-tab-pagar')).toBeVisible();
-    await expect(modal.getByTestId('ventas-finalizar-tab-pendiente')).toBeVisible();
-    await expect(clientSelect).toBeVisible();
-    await expect(channelHeading).toContainText('Canal y modalidad');
-    await expect(saleSummary).toContainText('Resumen de la venta');
-    await expect(paymentMethod).toBeVisible();
-    await expect(amountInput).toBeVisible();
-    await expect(paymentSummary).toContainText('Cambio:');
-    await expect(confirmButton).toBeVisible();
-    await expect(cancelButton).toBeVisible();
-
-    const modalBox = await requireBoundingBox(modal, 'Modal Finalizar operacion');
-    expect(modalBox.x).toBeGreaterThanOrEqual(-GEOMETRY_TOLERANCE_PX);
-    expect(modalBox.x + modalBox.width).toBeLessThanOrEqual(425 + GEOMETRY_TOLERANCE_PX);
-    expect(modalBox.width).toBeLessThanOrEqual(425 + GEOMETRY_TOLERANCE_PX);
-
-    await expectVerticalOrder(clientSelect, channelHeading, 'Cliente debe terminar antes de Canal y modalidad');
-    await expectVerticalOrder(clientSection, paymentSection, 'Cliente y canal deben terminar antes de Pago');
-    await expectVerticalOrder(paymentSection, saleSummary, 'Formulario debe terminar antes del resumen movil');
-    await expectNoIntersection(clientSection, saleSummary, 'Canal y modalidad no deben intersectar el resumen');
-    await expectNoIntersection(paymentMethod, saleSummary, 'Metodo de pago no debe intersectar el resumen');
-    await expectNoIntersection(paymentMethod, amountField, 'Metodo de pago no debe intersectar Monto recibido');
-    await expectNoIntersection(amountField, paymentSummary, 'Monto recibido no debe intersectar Cambio');
-
-    const bodyMetrics = await readScrollMetrics(body);
-    expect(['auto', 'scroll']).toContain(bodyMetrics.overflowY);
-    expect(bodyMetrics.scrollHeight).toBeGreaterThan(bodyMetrics.clientHeight);
-
-    for (const [label, locator] of [
-      ['workspace', workspace],
-      ['form-column', formColumn],
-      ['sale-summary', saleSummary]
-    ]) {
-      const metrics = await readScrollMetrics(locator);
-      const hasPermanentVerticalScroll = ['auto', 'scroll'].includes(metrics.overflowY)
-        && metrics.scrollHeight > metrics.clientHeight + GEOMETRY_TOLERANCE_PX;
-      expect(hasPermanentVerticalScroll, `${label} no debe tener scroll vertical permanente.`).toBe(false);
-    }
-
-    const modalMetrics = await readScrollMetrics(modal);
-    expect(modalMetrics.scrollWidth).toBeLessThanOrEqual(modalMetrics.clientWidth + GEOMETRY_TOLERANCE_PX);
-    expect(bodyMetrics.scrollWidth).toBeLessThanOrEqual(bodyMetrics.clientWidth + GEOMETRY_TOLERANCE_PX);
-    const documentWidth = await page.evaluate(() => ({
-      clientWidth: document.documentElement.clientWidth,
-      scrollWidth: document.documentElement.scrollWidth
+  test('conserva borrador, cobro y carrito largo sin solicitudes financieras', async ({ page }, testInfo) => {
+    const mutations = [];
+    const permissions = ['VENTAS_VER', 'VENTAS_CREAR', 'VENTAS_CARRITO_EDITAR', 'VENTAS_DESCUENTO_APLICAR', 'VENTAS_DESCUENTOS_CATALOGO_VER', 'VENTAS_METODO_PAGO_SELECCIONAR', 'VENTAS_DETALLE_VER'];
+    const session = { id_sesion_caja: 19, id_caja: 3, id_sucursal: 1, nombre_caja: 'Caja principal', nombre_sucursal: 'Tegucigalpa', rol_codigo: 'RESPONSABLE', estado_codigo: 'ABIERTA' };
+    const recipes = Array.from({ length: 10 }, (_, index) => ({
+      id_receta: 100 + index,
+      id_tipo_departamento: 5,
+      nombre_receta: index === 0 ? 'Alitas seis piezas con salsa especial y nombre deliberadamente largo' : 'Alitas ' + (index * 2 + 6) + ' piezas',
+      precio: 140 + index * 15,
+      estado: true,
+      requiere_complementos: index === 0,
+      minimo_complementos: index === 0 ? 1 : 0,
+      maximo_complementos: index === 0 ? 1 : 0,
+      complementos_disponibles: index === 0 ? [{ id_complemento: 501, nombre: 'BBQ', disponible: true }] : []
     }));
-    expect(documentWidth.scrollWidth).toBeLessThanOrEqual(documentWidth.clientWidth + GEOMETRY_TOLERANCE_PX);
+    const bootstrap = { data: {
+      id_sucursal: 1,
+      sucursales_disponibles: [{ id_sucursal: 1, nombre_sucursal: 'Tegucigalpa' }],
+      departamentos: [{ id_tipo_departamento: 5, nombre_departamento: 'Alitas' }],
+      departamento_activo: { id_tipo_departamento: 5 },
+      recetas: recipes,
+      sesion_caja: session
+    }, meta: {} };
 
-    const initialBodyScrollHeight = bodyMetrics.scrollHeight;
-    expect(await contactDetails.evaluate((element) => element.open)).toBe(false);
-    await contactDetails.getByText('Agregar datos de contacto', { exact: true }).click();
-    await expect(formColumn.getByTestId('ventas-pendiente-nombre-contacto')).toBeVisible();
-    await expect(formColumn.getByTestId('ventas-contacto-telefono')).toBeVisible();
-    await expect.poll(async () => (await readScrollMetrics(body)).scrollHeight).toBeGreaterThan(initialBodyScrollHeight);
-    await expectVerticalOrder(contactDetails, channelHeading, 'Contacto expandido debe terminar antes de Canal y modalidad');
-    await expectNoIntersection(contactDetails, channelHeading, 'Contacto expandido no debe invadir Canal y modalidad');
-
-    const totalText = await saleSummary.locator('.is-total strong').innerText();
-    await amountInput.fill(parseMoney(totalText).toFixed(2));
-    await expect(statusMessage).toHaveClass(/is-ready/);
-    await amountInput.fill('0.01');
-    await expect(statusMessage).toHaveClass(/is-pending/);
-    await expect(statusMessage).toContainText('Completa los datos requeridos');
-
-    await body.evaluate((element) => {
-      element.scrollTop = element.scrollHeight;
+    await page.route('**/*', async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const method = request.method().toUpperCase();
+      if (!['GET', 'HEAD'].includes(method)) {
+        mutations.push({ method, path });
+        await route.abort('blockedbyclient');
+        return;
+      }
+      let payload;
+      if (path === '/me') payload = { usuario: { id_usuario: 91, id_sucursal: 1, nombre_usuario: 'QA Caja', roles: ['ADMIN'], permisos: permissions }, roles: ['ADMIN'], permisos: permissions };
+      else if (path === '/perfil') payload = { perfil: {} };
+      else if (path === '/seguridad/permisos') payload = { permisos: permissions };
+      else if (path === '/ventas/caja/bootstrap') payload = bootstrap;
+      else if (path === '/ventas/cajas/mi-asignacion-activa' || path === '/ventas/cajas/mi-sesion-activa') payload = { ...session, estado_operativo: 'SESION_ACTIVA_USUARIO', puede_operar: true };
+      else if (path === '/ventas/pedidos-pendientes') payload = { items: [], total: 0, monto: 0 };
+      else if (path === '/ventas/catalogos/recetas') payload = recipes;
+      else if (path === '/ventas/catalogos/extras-permitidos') payload = [{ id_extra: 901, codigo: 'PAPAS', nombre: 'Papas extra', precio: 20, estado: true, disponible: true, inventario_configurado: true, id_insumo: 1, stock_disponible: 100, cantidad_consumo_base: 1 }];
+      else if (path.startsWith('/ventas/catalogos/') || path.startsWith('/ventas/')) payload = [];
+      if (payload === undefined) {
+        if (new URL(request.url()).hostname.includes('supabase.co')) await route.abort('blockedbyclient');
+        else await route.continue();
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) });
     });
-    await expect.poll(async () => body.evaluate((element) => (
-      Math.ceil(element.scrollTop + element.clientHeight) >= element.scrollHeight - GEOMETRY_TOLERANCE_PX
-    ))).toBe(true);
-    await expectVerticalOrder(statusMessage, footer, 'El ultimo contenido debe terminar antes del footer');
-    await expectNoIntersection(statusMessage, footer, 'El footer no debe cubrir el mensaje final');
 
-    await cancelButton.click();
-    await expect(modal).toBeHidden();
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto('/auth/login');
+    await page.evaluate(() => localStorage.setItem('smartorder_auth_session_hint', '1'));
+    await openCaja(page);
+    await expect(page.getByRole('button', { name: 'Alitas', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    for (let index = 0; index < recipes.length; index += 1) {
+      await page.getByRole('button', { name: 'Agregar ' + recipes[index].nombre_receta }).click();
+      await resolveComplementModalIfOpen(page);
+    }
+    await addExtrasToLine(page, 'RECETA', 0, 1);
+    await expect(await cartLines(page, 'RECETA')).toHaveCount(10);
+    await page.getByRole('searchbox', { name: 'Buscar en Recetas' }).fill('Alitas 8');
+    const checkout = await openFinalize(page);
+    await expect(page.locator('.ventas-caja-layout__catalog')).toBeHidden();
+    await expect(page.locator('.ventas-caja-layout__cart')).toContainText('10 items');
+    await page.screenshot({ path: testInfo.outputPath('checkout-1366.png') });
+    await checkout.getByRole('button', { name: 'Monto exacto' }).click();
+    const amount = checkout.getByTestId('ventas-pago-monto-recibido');
+    const exact = Number(await amount.inputValue());
+    expect(exact).toBeGreaterThan(0);
+    await amount.fill((exact + 25).toFixed(2));
+    await expect(checkout).toContainText('Cambio: L 25.00');
+    await checkout.getByRole('button', { name: 'Volver al catálogo' }).last().click();
+    await expect(page.getByRole('searchbox', { name: 'Buscar en Recetas' })).toHaveValue('Alitas 8');
+    await expect(page.locator('.ventas-caja-layout__cart')).toContainText('10 items');
+    await openFinalize(page);
+    await expect(amount).toHaveValue((exact + 25).toFixed(2));
+
+    await checkout.getByRole('group', { name: 'Método de pago' }).getByRole('button', { name: 'Tarjeta' }).click();
+    await checkout.getByRole('textbox', { name: 'Referencia' }).fill('POS-123');
+    await expect(checkout.getByTestId('ventas-confirmar-pago')).toBeEnabled();
+    await checkout.getByRole('group', { name: 'Método de pago' }).getByRole('button', { name: 'Transferencia' }).click();
+    await expect(checkout.getByRole('textbox', { name: 'Referencia' })).toHaveValue('POS-123');
+    await checkout.getByTestId('ventas-finalizar-tab-pendiente').click();
+    await checkout.getByRole('group', { name: 'Modalidad' }).getByRole('button', { name: 'DELIVERY' }).click();
+    await expect(checkout.getByText('Direccion de entrega (opcional)')).toBeVisible();
+    await expect(page.locator('.ventas-cart-checkout-action__button')).toHaveText('Crear pedido pendiente');
+    await expect(page.locator('.ventas-cart-checkout-action__button')).toBeVisible();
+
+    await page.setViewportSize({ width: 900, height: 768 });
+    await checkout.getByRole('button', { name: 'Volver al catálogo' }).last().click();
+    await expect(page.locator('.ventas-caja-card')).toHaveCSS('height', /\d+px/);
+    await openFinalize(page);
+    await expect.poll(async () => checkout.evaluate((element) => element.getBoundingClientRect().top)).toBeGreaterThan(70);
+    await expect.poll(async () => checkout.locator('.ventas-modal-footer').evaluate((element) => element.getBoundingClientRect().bottom)).toBeLessThan(768);
+    await page.screenshot({ path: testInfo.outputPath('checkout-900.png') });
+
+    await page.setViewportSize({ width: 425, height: 820 });
+    await expect(page.locator('.ventas-caja-mobile-cart-bar')).toBeVisible();
+    const dimensions = await page.evaluate(() => ({ viewport: innerWidth, document: document.documentElement.scrollWidth }));
+    expect(dimensions.document).toBeLessThanOrEqual(dimensions.viewport + GEOMETRY_TOLERANCE_PX);
+    await page.screenshot({ path: testInfo.outputPath('checkout-mobile.png') });
+    await page.getByRole('button', { name: 'Abrir carrito de venta' }).click();
+    await expect(page.getByRole('dialog', { name: /Carrito/ })).toContainText('10 items');
+    await page.screenshot({ path: testInfo.outputPath('carrito-mobile.png') });
+    await page.getByRole('dialog', { name: /Carrito/ }).getByRole('button', { name: 'Cerrar carrito' }).click();
+
+    await page.getByRole('button', { name: 'Abrir menú principal' }).click();
+    await expect.poll(async () => page.evaluate(() => document.querySelector('.sidebar-wrapper')?.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press('Shift+Tab');
+    expect(await page.evaluate(() => document.querySelector('.sidebar-wrapper')?.contains(document.activeElement))).toBe(true);
+    page.once('dialog', async (dialog) => dialog.dismiss());
+    await page.getByRole('dialog', { name: 'Menú principal' }).getByRole('link', { name: 'Ventas' }).click();
+    await expect(page).toHaveURL(/tab=caja/);
+    await expect(page.locator('.ventas-caja-layout__cart')).toContainText('10 items');
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Abrir menú principal');
+    expect(mutations.filter(({ path }) => /\/ventas\/(?:ventas|pedidos-pendientes|pedidos\/\d+\/cobrar)/.test(path))).toHaveLength(0);
+  });
+});
+
+test.describe('Pedidos: cuentas abiertas responsive', () => {
+  test.beforeAll(async ({ baseURL }) => { ensureLocalOnly(baseURL); });
+
+  test('superadmin conserva selector de sucursal en Cuentas abiertas', async ({ page }, testInfo) => {
+    const listedBranches = [];
+    await page.route('**/*', async (route) => {
+      const url = new URL(route.request().url());
+      if (route.request().method() !== 'GET') { await route.abort('blockedbyclient'); return; }
+      let payload;
+      if (url.pathname === '/me') payload = { usuario: { id_usuario: 91, id_sucursal: 1,
+        nombre_usuario: 'QA Caja', roles: ['SUPER_ADMIN'], permisos: ['VENTAS_VER', 'VENTAS_CREAR'] },
+        roles: ['SUPER_ADMIN'], permisos: ['VENTAS_VER', 'VENTAS_CREAR'] };
+      else if (url.pathname === '/perfil') payload = { perfil: {} };
+      else if (url.pathname === '/seguridad/permisos') payload = { permisos: ['VENTAS_VER', 'VENTAS_CREAR'] };
+      else if (url.pathname === '/sucursales') payload = [
+        { id_sucursal: 1, nombre_sucursal: 'Tegucigalpa', estado: true },
+        { id_sucursal: 2, nombre_sucursal: 'Comayagua', estado: true }
+      ];
+      else if (url.pathname === '/ventas/cuentas-abiertas') {
+        listedBranches.push(url.searchParams.get('id_sucursal'));
+        payload = { items: [], total: 0, page_size: 20 };
+      }
+      else if (url.pathname === '/ventas/pedidos-menu' || url.pathname === '/ventas') payload = [];
+      else if (url.pathname.startsWith('/ventas/')) payload = [];
+      if (payload === undefined) {
+        if (LOCAL_E2E_HOSTS.has(url.hostname)) await route.continue();
+        else await route.abort('blockedbyclient');
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) });
+    });
+    await page.goto('/auth/login');
+    await page.evaluate(() => localStorage.setItem('smartorder_auth_session_hint', '1'));
+    await page.goto('/dashboard/ventas?tab=pedidos');
+    await page.getByRole('tab', { name: 'Cuentas abiertas' }).click();
+    const branch = page.getByRole('combobox', { name: 'Sucursal' });
+    await expect(branch).toBeVisible();
+    await branch.click();
+    await page.getByRole('option', { name: 'Tegucigalpa' }).click();
+    await expect(branch).toContainText('Tegucigalpa');
+    await expect.poll(() => listedBranches).toContain('1');
+    await page.screenshot({ path: testInfo.outputPath('cuentas-selector-sucursal.png') });
+  });
+
+  test('HTTP 202 conserva identidad y recupera con la misma clave sin otro POST', async ({ page }) => {
+    const posts = [];
+    const recoveries = [];
+    await page.route('**/*', async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.pathname === '/ventas/cuentas-abiertas/42/cobrar' && request.method() === 'POST') {
+        posts.push({ key: request.headers()['idempotency-key'], body: request.postDataJSON() });
+        await route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ code: 'RETRY_SAME_KEY' }) });
+        return;
+      }
+      if (url.pathname === '/ventas/cuentas-abiertas/idempotency-result' && request.method() === 'GET') {
+        recoveries.push({ key: request.headers()['idempotency-key'], params: Object.fromEntries(url.searchParams) });
+        await route.fulfill({ status: 200, contentType: 'application/json',
+          body: JSON.stringify({ id_cuenta_abierta: 42, id_factura: 9001, estado: 'CERRADA' }) });
+        return;
+      }
+      if (!LOCAL_E2E_HOSTS.has(url.hostname)) {
+        await route.abort('blockedbyclient'); return;
+      }
+      await route.continue();
+    });
+    await page.goto('/auth/login');
+    const result = await page.evaluate(async () => {
+      const service = (await import('/src/services/cuentasAbiertasService.js')).default;
+      let code = null;
+      try { await service.charge({ idCuenta: 42, idUsuario: 91,
+        payload: { id_sucursal: 1, id_sesion_caja: 19, version: 3, id_metodo_pago: 1, monto_recibido: '100.00' } }); }
+      catch (error) { code = error.code; }
+      const pending = service.pending();
+      const recovered = await service.recover({ idUsuario: 91, idSucursal: 1 });
+      return { code, pending, recovered, pendingAfter: service.pending() };
+    });
+    expect(result.code).toBe('RETRY_SAME_KEY');
+    expect(result.pending).toMatchObject({ operation: 'COBRAR', idCuenta: 42,
+      idUsuario: 91, idSucursal: 1, idSesionCaja: 19, version: 3 });
+    expect(result.recovered.id_factura).toBe(9001);
+    expect(result.pendingAfter).toBeNull();
+    expect(posts).toHaveLength(1);
+    expect(recoveries).toHaveLength(1);
+    expect(recoveries[0].key).toBe(posts[0].key);
+    expect(recoveries[0].params).toMatchObject({ operation: 'COBRAR', id_cuenta_abierta: '42',
+      id_sucursal: '1', id_sesion_caja: '19' });
+    expect(posts[0].body.version).toBe(3);
+  });
+
+  test('muestra consumos historicos, precuenta y solo el nuevo consumo', async ({ page }, testInfo) => {
+    const mutations = [];
+    let allowAccountOpen = false;
+    let allowAccountCharge = false;
+    let accountClosed = false;
+    const printJobs = [];
+    const recoveries = [];
+    const permissions = ['VENTAS_VER', 'VENTAS_CREAR'];
+    const session = { id_sesion_caja: 19, id_caja: 3, id_sucursal: 1, estado_codigo: 'ABIERTA', rol_codigo: 'RESPONSABLE' };
+    const account = {
+      id_cuenta_abierta: 42, id_sucursal: 1, referencia: 'Mesa 4', nombre_cliente: 'Cliente QA',
+      estado: 'ABIERTA', version: 3, fecha_apertura: '2026-12-06T12:00:00',
+      monto_pendiente: '385.00', total: '385.00', pedidos_count: 3
+    };
+    const orders = [1, 2, 3].map((number) => ({
+      id_pedido: 1000 + number, fecha_hora_pedido: `2026-12-06T12:0${number}:00`,
+      estado_preparacion: number === 3 ? 'En preparación' : 'Entregado',
+      monto_pendiente: number === 3 ? '145.00' : '120.00',
+      items: [{ id_detalle_pedido: 2000 + number, id_pedido: 1000 + number,
+        cantidad: 1, nombre_item: 'Alitas BBQ con papas extra y nombre histórico largo',
+        precio_unitario: '100.00', total: number === 3 ? '145.00' : '120.00',
+        extras: [{ nombre: 'Papas extra', cantidad_total: 1, precio_unitario: '20.00' }] }]
+    }));
+    const recipes = [{ id_receta: 91, id_tipo_departamento: 5, nombre_receta: 'Nuevo consumo de alitas',
+      precio: 140, estado: true, requiere_complementos: false }];
+
+    await page.addInitScript(() => { window.print = () => { window.__precuentaPrinted = true; }; });
+    await page.route('**/*', async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const path = url.pathname;
+      const method = request.method().toUpperCase();
+      if (url.hostname.endsWith('.supabase.co')) { await route.abort('blockedbyclient'); return; }
+      if (allowAccountOpen && method === 'POST' && path === '/ventas/cuentas-abiertas') {
+        mutations.push({ method, path, body: request.postDataJSON() });
+        await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({
+          id_cuenta_abierta: 43, id_pedido: 1004, id_sucursal: 1, estado: 'ABIERTA', version: 1,
+          total: '140.00', monto_pendiente: '140.00', numero_pedido: 'PED-01004', total_productos: 1,
+          requiere_cocina: true, requiere_revision: false, accion_operativa: 'ENVIAR_COCINA', lineas_invalidas: []
+        }) });
+        return;
+      }
+      if (allowAccountCharge && method === 'POST' && path === '/ventas/cuentas-abiertas/42/cobrar') {
+        mutations.push({ method, path, body: request.postDataJSON() });
+        await route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ code: 'RETRY_SAME_KEY' }) });
+        return;
+      }
+      if (allowAccountCharge && method === 'GET' && path === '/ventas/cuentas-abiertas/idempotency-result') {
+        recoveries.push({ key: request.headers()['idempotency-key'], params: Object.fromEntries(url.searchParams) });
+        accountClosed = true;
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+          id_cuenta_abierta: 42, id_factura: 9001, id_sucursal: 1, id_caja: 3,
+          id_sesion_caja: 19, estado: 'CERRADA', monto_pendiente: '0.00'
+        }) });
+        return;
+      }
+      if (allowAccountCharge && method === 'POST' && path === '/ventas/9001/print-jobs') {
+        printJobs.push({ key: request.headers()['idempotency-key'], body: request.postDataJSON() });
+        await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ job: { id_trabajo: 701, estado: 'pendiente' } }) });
+        return;
+      }
+      if (method !== 'GET' && method !== 'HEAD') {
+        mutations.push({ method, path, body: request.postDataJSON() });
+        await route.abort('blockedbyclient');
+        return;
+      }
+      let payload;
+      if (path === '/me') payload = { usuario: { id_usuario: 91, id_sucursal: 1, nombre_usuario: 'QA Caja', roles: ['ADMIN'], permisos: permissions }, roles: ['ADMIN'], permisos: permissions };
+      else if (path === '/perfil') payload = { perfil: {} };
+      else if (path === '/seguridad/permisos') payload = { permisos: permissions };
+      else if (path === '/ventas/caja/bootstrap') payload = { data: { id_sucursal: 1,
+        sucursales_disponibles: [{ id_sucursal: 1, nombre_sucursal: 'Tegucigalpa' }],
+        departamentos: [{ id_tipo_departamento: 5, nombre_departamento: 'Alitas' }],
+        departamento_activo: { id_tipo_departamento: 5 }, recetas: recipes, sesion_caja: session }, meta: {} };
+      else if (path === '/ventas/cajas/mi-asignacion-activa' || path === '/ventas/cajas/mi-sesion-activa') payload = { ...session, estado_operativo: 'SESION_ACTIVA_USUARIO', puede_operar: true };
+      else if (path === '/ventas/cuentas-abiertas') payload = { items: accountClosed ? [] : [account], total: accountClosed ? 0 : 1, page_size: 20 };
+      else if (path === '/ventas/cuentas-abiertas/metodos-pago') payload = { items: [
+        { id_metodo_pago: 1, codigo: 'EFECTIVO', nombre: 'Efectivo', afecta_efectivo: true },
+        { id_metodo_pago: 2, codigo: 'TARJETA', nombre: 'Tarjeta', afecta_efectivo: false },
+        { id_metodo_pago: 3, codigo: 'TRANSFERENCIA', nombre: 'Transferencia', afecta_efectivo: false }
+      ] };
+      else if (path === '/ventas/cuentas-abiertas/42') payload = { ...account,
+        ...(accountClosed ? { estado: 'CERRADA', monto_pendiente: '0.00', version: 4 } : {}), pedidos: orders };
+      else if (path === '/ventas/cuentas-abiertas/42/precuenta') payload = { ...account,
+        leyenda: 'Precuenta no fiscal', subtotal: '350.00', descuentos: '0.00', impuestos: '35.00',
+        items: orders.flatMap((order) => order.items) };
+      else if (path === '/ventas/pedidos-menu') payload = [{ id_pedido: 1001, id_cuenta_abierta: 42,
+        puede_cobrar: true, estado_pago_control: 'PENDIENTE_PAGO', monto_pendiente: '120.00',
+        total: '120.00', nombre_estado_pedido: 'PENDIENTE', nombre_contacto: 'Cliente QA' }];
+      else if (path === '/ventas') payload = [];
+      else if (path === '/ventas/catalogos/recetas') payload = recipes;
+      else if (path.startsWith('/ventas/')) payload = [];
+      if (payload === undefined) {
+        if (!LOCAL_E2E_HOSTS.has(url.hostname)) await route.abort('blockedbyclient');
+        else await route.continue();
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) });
+    });
+
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto('/auth/login');
+    await page.evaluate(() => localStorage.setItem('smartorder_auth_session_hint', '1'));
+    await page.goto('/dashboard/ventas?tab=pedidos');
+    const linkedOrder = page.locator('.ventas-pedidos-card').filter({ hasText: 'Cuenta #42' });
+    await expect(linkedOrder).toBeVisible();
+    await expect(linkedOrder.getByRole('button', { name: 'Cobrar' })).toHaveCount(0);
+    await linkedOrder.getByRole('button', { name: 'Ver cuenta' }).click();
+    await expect(page.getByText('Mesa 4').first()).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('cuentas-1366.png') });
+    const detailPanel = page.getByRole('region', { name: 'Mesa 4' });
+    await expect(detailPanel.getByText('Alitas BBQ con papas extra y nombre histórico largo')).toHaveCount(3);
+    const desktopGeometry = await page.evaluate(() => {
+      const left = document.querySelector('.cuentas-abiertas__master').getBoundingClientRect();
+      const right = document.querySelector('.cuentas-abiertas__detail').getBoundingClientRect();
+      const footer = document.querySelector('.cuentas-abiertas__detail footer').getBoundingClientRect();
+      return { leftRight: left.right, detailLeft: right.left, footerBottom: footer.bottom, viewportHeight: innerHeight };
+    });
+    expect(desktopGeometry.detailLeft).toBeGreaterThanOrEqual(desktopGeometry.leftRight);
+    expect(desktopGeometry.footerBottom).toBeLessThanOrEqual(desktopGeometry.viewportHeight);
+    await detailPanel.getByRole('button', { name: 'Ver precuenta' }).click();
+    await expect(detailPanel.getByText('Precuenta no fiscal')).toBeVisible();
+    await detailPanel.getByRole('button', { name: 'Imprimir precuenta' }).click();
+    expect(await page.evaluate(() => window.__precuentaPrinted)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('cuenta-detalle-1366.png') });
+    await page.setViewportSize({ width: 900, height: 768 });
+    await page.reload();
+    await page.getByRole('tab', { name: 'Cuentas abiertas' }).click();
+    await page.getByRole('button', { name: 'Ver cuenta' }).click();
+    await expect(page.getByRole('region', { name: 'Mesa 4' })).toBeVisible();
+    await page.getByRole('region', { name: 'Mesa 4' }).getByRole('button', { name: 'Ver precuenta' }).click();
+    await expect(page.getByRole('button', { name: 'Imprimir precuenta' })).toBeVisible();
+    const tabletGeometry = await page.evaluate(() => ({
+      listRight: document.querySelector('.cuentas-abiertas__master').getBoundingClientRect().right,
+      detailLeft: document.querySelector('.cuentas-abiertas__detail').getBoundingClientRect().left,
+      detailRight: document.querySelector('.cuentas-abiertas__detail').getBoundingClientRect().right,
+      footerBottom: document.querySelector('.cuentas-abiertas__detail footer').getBoundingClientRect().bottom,
+      bottomNavTop: document.querySelector('.bottom-nav').getBoundingClientRect().top
+    }));
+    expect(tabletGeometry.detailLeft).toBeGreaterThanOrEqual(tabletGeometry.listRight);
+    expect(tabletGeometry.detailRight).toBeLessThanOrEqual(900);
+    expect(tabletGeometry.footerBottom).toBeLessThanOrEqual(tabletGeometry.bottomNavTop);
+    await page.screenshot({ path: testInfo.outputPath('cuenta-detalle-900.png') });
+    await page.setViewportSize({ width: 425, height: 820 });
+    const dialog = page.getByRole('dialog', { name: 'Mesa 4' });
+    await expect(dialog).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('cuenta-detalle-mobile.png') });
+    await dialog.getByRole('button', { name: 'Agregar consumo' }).click();
+    await expect(page.getByText(/Cuenta #42.*acumulado/)).toBeVisible();
+    await page.getByRole('button', { name: 'Agregar Nuevo consumo de alitas' }).click();
+    await page.getByRole('button', { name: 'Abrir carrito de venta' }).click();
+    await page.getByRole('dialog', { name: /Nuevo consumo/ }).getByRole('button', { name: /Continuar con cuenta/ }).click();
+    await expect(page.getByText('Este carrito contiene solo los artículos nuevos.')).toBeVisible();
+    expect(await page.locator('.ventas-caja-mobile-cart-sheet').count()).toBe(0);
+    const accountCheckoutOrder = await page.evaluate(() => ({
+      checkoutTop: document.querySelector('.cuenta-consumo-checkout').getBoundingClientRect().top,
+      sessionBottom: document.querySelector('.ventas-caja__session-panel').getBoundingClientRect().bottom
+    }));
+    expect(accountCheckoutOrder.checkoutTop).toBeGreaterThanOrEqual(accountCheckoutOrder.sessionBottom - GEOMETRY_TOLERANCE_PX);
+    await page.screenshot({ path: testInfo.outputPath('cuenta-consumo-mobile.png') });
+    await page.locator('.cuenta-consumo-checkout header').getByRole('button', { name: 'Volver a Pedidos' }).click();
+    await page.getByRole('button', { name: 'Abrir cuenta' }).click();
+    await page.getByRole('button', { name: 'Agregar Nuevo consumo de alitas' }).click();
+    await page.getByRole('button', { name: 'Abrir carrito de venta' }).click();
+    await page.getByRole('dialog', { name: /Nuevo consumo/ }).getByRole('button', { name: /Continuar con cuenta/ }).click();
+    await page.getByRole('textbox', { name: 'Referencia de cuenta (opcional)' }).fill('Mesa nueva');
+    await page.getByRole('button', { name: 'Volver al catálogo' }).click();
+    await page.getByRole('button', { name: 'Abrir carrito de venta' }).click();
+    await page.getByRole('dialog', { name: /Nuevo consumo/ }).getByRole('button', { name: /Continuar con cuenta/ }).click();
+    await expect(page.getByRole('textbox', { name: 'Referencia de cuenta (opcional)' })).toHaveValue('Mesa nueva');
+    expect(mutations).toEqual([]);
+    allowAccountOpen = true;
+    await page.getByRole('button', { name: 'Abrir cuenta y enviar pedido' }).click();
+    const printPrompt = page.getByRole('dialog', { name: 'Enviar comanda a cocina' });
+    await expect(printPrompt).toBeVisible();
+    await expect(printPrompt).toContainText('PED-01004');
+    await page.screenshot({ path: testInfo.outputPath('cuenta-comanda-prompt-mobile.png') });
+    expect(mutations).toHaveLength(1);
+    expect(mutations[0].body.items).toHaveLength(1);
+    await printPrompt.getByRole('button', { name: 'Ahora no' }).click();
+    await page.getByRole('tab', { name: 'Cuentas abiertas' }).click();
+    await page.getByRole('button', { name: 'Ver cuenta' }).click();
+    const mobileAccount = page.getByRole('dialog', { name: 'Mesa 4' });
+    await expect(mobileAccount).toBeVisible();
+    await mobileAccount.getByRole('button', { name: 'Cobrar' }).click();
+    await mobileAccount.getByRole('group', { name: 'Método de pago' }).getByRole('button', { name: 'Efectivo' }).click();
+    await mobileAccount.getByRole('button', { name: 'Monto exacto' }).click();
+    allowAccountCharge = true;
+    await mobileAccount.getByRole('button', { name: /Confirmar cobro/ }).click();
+    await expect(mobileAccount.getByRole('button', { name: 'Recuperar resultado' })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('cuenta-cobro-recuperacion-mobile.png') });
+    expect(printJobs).toHaveLength(0);
+    await mobileAccount.getByRole('button', { name: 'Recuperar resultado' }).click();
+    await expect.poll(() => printJobs.length).toBe(1);
+    await page.screenshot({ path: testInfo.outputPath('cuenta-cobro-recuperado-mobile.png') });
+    expect(printJobs[0]).toMatchObject({ key: 'factura:9001:inicial', body: { tipo_documento: 'factura', es_reimpresion: false } });
+    expect(recoveries).toHaveLength(1);
+    expect(mutations.filter((entry) => entry.path.endsWith('/cobrar'))).toHaveLength(1);
   });
 });
