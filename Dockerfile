@@ -40,6 +40,9 @@ RUN npm run build
 
 FROM nginx:1.27-alpine
 
+ARG GIT_SHA
+LABEL org.opencontainers.image.revision="${GIT_SHA}"
+
 RUN set -eux; \
   cat > /etc/nginx/conf.d/default.conf <<'EOF'
 server {
