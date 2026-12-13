@@ -241,6 +241,7 @@ export default function CajaView({
   onClienteCatalogUpsert,
   onNotify,
   accountDraft = null,
+  onStartAccount,
   onExitAccount,
   onAccountCompleted
 }) {
@@ -2120,6 +2121,12 @@ export default function CajaView({
           <strong>{accountDraft.operation === 'ABRIR' ? 'Nueva cuenta' : `Cuenta #${accountDraft.account.id_cuenta_abierta}`}</strong>
           <span>{accountDraft.operation === 'ABRIR' ? 'El primer consumo abrirá la cuenta.'
             : `${accountDraft.account.referencia || 'Sin referencia'} · ${composer.formatCurrency(accountDraft.account.monto_pendiente)} acumulado · versión ${accountDraft.account.version}`}</span>
+          {accountDraft.operation === 'ABRIR' ? <label>Referencia
+            <input value={accountReference} maxLength={120} placeholder="Ej. Mesa 4" onChange={(event) => setAccountReference(event.target.value)} />
+          </label> : null}
+          {accountDraft.operation === 'ABRIR' ? <AppSelect label="Cliente" value={composer.selectedClient}
+            options={composer.clientes.map((client) => ({ value: String(client.value), label: client.label }))}
+            onChange={composer.setSelectedClient} className="app-select--compact app-select--warm" /> : null}
           <button type="button" onClick={onExitAccount}>Volver a Pedidos</button>
           </div> : null}
         </section>
@@ -2158,6 +2165,8 @@ export default function CajaView({
             checkoutOpen={finalizarOpen}
             variant="side"
             accountMode={Boolean(accountDraft)}
+            accountBalance={Number(accountDraft?.account?.monto_pendiente || 0)}
+            onConfirmAccount={() => void submitAccountConsumption(accountReference.trim())}
             onActionHostChange={setCheckoutActionHost}
           />
         </form>
@@ -2177,6 +2186,7 @@ export default function CajaView({
             setDeliveryCostPreview(0);
           }}
           onCreatePedidoPendiente={handleCreatePedidoPendiente}
+          onStartAccount={(draft) => { onStartAccount?.(draft); setFinalizarOpen(false); }}
           onDeliveryCostChange={pedidoPendienteComposerGuarded ? undefined : setDeliveryCostPreview}
           onClientesRefresh={onClientesRefresh}
           onClienteCatalogUpsert={onClienteCatalogUpsert}
@@ -2233,6 +2243,8 @@ export default function CajaView({
               checkoutOpen={finalizarOpen}
               variant="sheet"
               accountMode={Boolean(accountDraft)}
+              accountBalance={Number(accountDraft?.account?.monto_pendiente || 0)}
+              onConfirmAccount={() => void submitAccountConsumption(accountReference.trim())}
               onClose={() => setCartSheetOpen(false)}
             />
           </div>

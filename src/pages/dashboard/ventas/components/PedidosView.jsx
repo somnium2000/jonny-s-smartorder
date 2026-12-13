@@ -215,6 +215,7 @@ const normalizePedidoVentaDetail = (pedido) => {
 };
 
 export default function PedidosView({
+  returnAccountId = null,
   userId = null,
   isSuperAdmin = false,
   sucursales = [],
@@ -230,9 +231,12 @@ export default function PedidosView({
   onStartAccount
 }) {
   const [section, setSection] = useState(() =>
-    window.sessionStorage.getItem('ventas.pedidos.section') === 'cuentas' ? 'cuentas' : 'pedidos');
-  const [selectedAccountId, setSelectedAccountId] = useState(null);
-  useEffect(() => { window.sessionStorage.setItem('ventas.pedidos.section', section); }, [section]);
+    returnAccountId || window.sessionStorage.getItem('ventas.pedidos.section') === 'cuentas' ? 'cuentas' : 'pedidos');
+  const [selectedAccountId, setSelectedAccountId] = useState(returnAccountId);
+  useEffect(() => {
+    window.sessionStorage.setItem('ventas.pedidos.section', section);
+    window.dispatchEvent(new CustomEvent('ventas:pedidos-section', { detail: section }));
+  }, [section]);
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
   const [pedidos, setPedidos] = useState([]);

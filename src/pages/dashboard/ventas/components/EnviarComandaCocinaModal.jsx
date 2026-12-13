@@ -13,7 +13,7 @@ export default function EnviarComandaCocinaModal({
 
   const totalProductos = Array.isArray(venta?.items)
     ? venta.items.reduce((sum, item) => sum + (Number(item?.cantidad ?? 0) || 0), 0)
-    : Number(venta?.total_productos || 0) || 0;
+    : Number(venta?.total_productos || 0) || null;
   const isReprint = action === 'reprint';
   const isPendingOrder = sourceType === 'pedido';
   const title = isReprint ? 'Reimprimir comanda de cocina' : 'Enviar comanda a cocina';
@@ -53,13 +53,13 @@ export default function EnviarComandaCocinaModal({
           <h5 id="ventas-enviar-comanda-title">{title}</h5>
           <p>{message}</p>
           <p className="ventas-finalizar-error-modal__detail">
-            Pedido: <strong>{venta?.numero_pedido || venta?.numero_venta || venta?.codigo_venta || 'Sin numero'}</strong>
+            Pedido: <strong>{venta?.numero_pedido || venta?.numero_venta || venta?.codigo_venta || (venta?.id_pedido ? `#${venta.id_pedido}` : 'No disponible')}</strong>
           </p>
           <p className="ventas-finalizar-error-modal__detail">
-            Productos: <strong>{totalProductos}</strong>
+            Productos: <strong>{totalProductos ?? 'Por confirmar'}</strong>
           </p>
           <p className="ventas-finalizar-error-modal__detail">
-            Sucursal: <strong>{venta?.nombre_sucursal || 'Sin sucursal'}</strong>
+            Sucursal: <strong>{venta?.nombre_sucursal || 'Por confirmar'}</strong>
           </p>
           {error ? (
             <p className="ventas-finalizar-error-modal__detail">{error}</p>

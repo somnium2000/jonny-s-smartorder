@@ -1,5 +1,6 @@
 ﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import jonnyLogo from '../../assets/images/sinFondo.jpeg';
 import { useAuth } from '../../hooks/useAuth';
 import { usePermisos } from '../../context/PermisosContext';
 import { securityService } from '../../services/securityService';
@@ -941,6 +942,10 @@ const Navbar = ({ showMainMenuButton = false, isMainMenuOpen = false, onOpenMain
             <span>Menú</span>
           </button>
         ) : null}
+        {showMainMenuButton ? <div className="top-navbar__sales-brand" aria-label="Jonny's SmartOrder">
+          <img src={jonnyLogo} alt="" />
+          <strong>JONNY'S</strong><span>SmartOrder</span>
+        </div> : null}
         {isDashboard ? (
           <div className="navbar-context" aria-label="Ubicacion actual">
             <span className="navbar-context__eyebrow">Panel Dashboard</span>

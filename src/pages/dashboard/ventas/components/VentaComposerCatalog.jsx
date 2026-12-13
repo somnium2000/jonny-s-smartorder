@@ -166,16 +166,6 @@ export default function VentaComposerCatalog({
 
         {hasCategoryFilters ? (
           <div className="ventas-catalog-filters" aria-label={composer.activeCatalog === 'PRODUCTOS' ? 'Categorías de productos' : 'Departamentos de recetas'}>
-            <button
-              type="button"
-              className={`ventas-catalog-filter ${composer.activeCategory === 'all' ? 'is-selected' : ''}`}
-              aria-pressed={composer.activeCategory === 'all'}
-              data-testid="ventas-catalog-filter"
-              data-filter-id="all"
-              onClick={() => composer.setActiveCategory('all')}
-            >
-              Todos
-            </button>
             {categoryFilters.map((category) => {
               const isSelected = String(composer.activeCategory) === String(category.id);
               return (
@@ -192,6 +182,9 @@ export default function VentaComposerCatalog({
                 </button>
               );
             })}
+            <button type="button" className={`ventas-catalog-filter ${composer.activeCategory === 'all' ? 'is-selected' : ''}`}
+              aria-pressed={composer.activeCategory === 'all'} data-testid="ventas-catalog-filter" data-filter-id="all"
+              onClick={() => composer.setActiveCategory('all')}>Todos</button>
           </div>
         ) : null}
 
@@ -292,7 +285,9 @@ export default function VentaComposerCatalog({
                     <div
                       key={`DESCUENTO-${kind}-${itemId}`}
                       className="vcp-card ventas-catalog-card-compact ventas-catalog-card-compact--discount"
+                      role="group" tabIndex={0} aria-label={`Tarjeta ${itemName} con descuento`}
                       onClick={() => composer.addCatalogItem(kind, row, [], discountAddOptions)}
+                      onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); composer.addCatalogItem(kind, row, [], discountAddOptions); } }}
                       data-testid="ventas-catalog-card"
                       data-catalog-kind={kind}
                       data-catalog-id={itemId}
@@ -398,10 +393,12 @@ export default function VentaComposerCatalog({
               <div
                 key={`${composer.activeCatalog}-${itemId}`}
                 className={`vcp-card ventas-catalog-card-compact ${isOutOfStock ? 'is-out-of-stock' : ''}`}
+                role="group" tabIndex={isOutOfStock ? -1 : 0} aria-disabled={isOutOfStock} aria-label={`Tarjeta ${itemName}`}
                 onClick={() => {
                   if (isOutOfStock) return;
                   composer.addCatalogItem(kind, row);
                 }}
+                onKeyDown={(event) => { if (!isOutOfStock && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); composer.addCatalogItem(kind, row); } }}
                 data-testid="ventas-catalog-card"
                 data-catalog-kind={kind}
                 data-catalog-id={itemId}

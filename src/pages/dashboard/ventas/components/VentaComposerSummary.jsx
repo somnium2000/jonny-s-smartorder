@@ -34,6 +34,8 @@ export default function VentaComposerSummary({
   onOpenRegistrarPago,
   checkoutOpen = false,
   accountMode = false,
+  accountBalance = 0,
+  onConfirmAccount,
   onActionHostChange,
   variant = 'side',
   onClose
@@ -58,6 +60,10 @@ export default function VentaComposerSummary({
       .filter(([key]) => key)
   );
   const handleContinue = () => {
+    if (accountMode) {
+      onConfirmAccount?.();
+      return;
+    }
     if (typeof onOpenFinalize === 'function') {
       onOpenFinalize();
       return;
@@ -422,6 +428,11 @@ export default function VentaComposerSummary({
           <span>Total</span>
           <strong>{composer.formatCurrency(composer.total + Number(deliveryCost || 0))}</strong>
         </div>
+        {accountMode ? <div className="ventas-account-balance" role="status">
+          <span>Saldo anterior <strong>{composer.formatCurrency(accountBalance)}</strong></span>
+          <span>Nuevo consumo <strong>{composer.formatCurrency(composer.total)}</strong></span>
+          <span>Saldo resultante <strong>{composer.formatCurrency(Number(accountBalance) + Number(composer.total))}</strong></span>
+        </div> : null}
         {checkoutOpen && !accountMode && !isSheet ? <div className="ventas-cart-checkout-action" ref={onActionHostChange} /> : null}
 
         {composer.submitError ? <div className="ventas-create-modal__error">{composer.submitError}</div> : null}
@@ -445,7 +456,7 @@ export default function VentaComposerSummary({
             'Agrega items para continuar'
           ) : (
             <>
-              <i className="bi bi-arrow-right-circle" /> {accountMode ? 'Continuar con cuenta' : 'Continuar'}
+              <i className="bi bi-arrow-right-circle" /> {accountMode ? 'Confirmar consumo' : 'Continuar'}
             </>
           )}
         </button> : null}
