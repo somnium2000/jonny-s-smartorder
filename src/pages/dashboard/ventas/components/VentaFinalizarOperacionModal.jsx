@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import AppSelect from '../../../../components/common/AppSelect';
 import VentaPaymentMethods from './VentaPaymentMethods';
 import ventasService from '../../../../services/ventasService';
+import cuentasAbiertasService from '../../../../services/cuentasAbiertasService';
 import { PAYMENT_OPTIONS } from '../hooks/useVentaComposer';
 import ClienteQuickCreateModal from './ClienteQuickCreateModal';
 
@@ -109,6 +110,7 @@ export default function VentaFinalizarOperacionModal({
   onClose,
   onCompleted,
   onCreatePedidoPendiente,
+  onStartAccount,
   onDeliveryCostChange,
   onClientesRefresh,
   onClienteCatalogUpsert,
@@ -121,6 +123,9 @@ export default function VentaFinalizarOperacionModal({
   onNotify
 }) {
   const [activeTab, setActiveTab] = useState('pagar');
+  const [openAccounts, setOpenAccounts] = useState([]);
+  const [accountsLoading, setAccountsLoading] = useState(false);
+  const [accountsError, setAccountsError] = useState('');
   const [contact, setContact] = useState(CONTACT_INITIAL);
   const [delivery, setDelivery] = useState(DELIVERY_INITIAL);
   const [localError, setLocalError] = useState('');
@@ -152,6 +157,28 @@ export default function VentaFinalizarOperacionModal({
   const phoneSaveAskedRef = useRef(new Set());
   const phoneSaveBypassRef = useRef(false);
   const isSubmitting = saving || paidSubmitting || pendingSubmitting;
+  useEffect(() => {
+    if (!open || activeTab !== 'cuenta' || !composer.selectedSucursalId) return undefined;
+    let active = true;
+    setAccountsLoading(true);
+    cuentasAbiertasService.list({ id_sucursal: composer.selectedSucursalId, estado: 'ABIERTA', page: 1, page_size: 100 })
+      .then((response) => { if (active) { setOpenAccounts(response.items || []); setAccountsError(''); } })
+      .catch(() => { if (active) setAccountsError('No se pudieron cargar las cuentas de esta sucursal.'); })
+      .finally(() => { if (active) setAccountsLoading(false); });
+    return () => { active = false; };
+  }, [activeTab, composer.selectedSucursalId, open]);
+  const chooseExistingAccount = async (id) => {
+    if (!onStartAccount || isSubmitting) return;
+    setAccountsLoading(true);
+    try {
+      const account = await cuentasAbiertasService.detail(id);
+      if (Number(account.id_sucursal) !== Number(composer.selectedSucursalId) || account.estado !== 'ABIERTA') {
+        throw new Error('La cuenta ya no está abierta en esta sucursal.');
+      }
+      onStartAccount({ operation: 'AGREGAR', id_sucursal: account.id_sucursal, account });
+    } catch (error) { setAccountsError(error.message || 'No se pudo abrir la cuenta.'); }
+    finally { setAccountsLoading(false); }
+  };
   const resetPaymentDraft = composer.resetPaymentDraft;
   const handleModalClose = useCallback(() => {
     if (!inline) resetPaymentDraft?.();
@@ -661,6 +688,11 @@ export default function VentaFinalizarOperacionModal({
             <i className="bi bi-credit-card" /> Pagar ahora
           </button>
           <button
+            type="button" role="tab" aria-selected={activeTab === 'cuenta'}
+            className={activeTab === 'cuenta' ? 'is-active' : ''}
+            onClick={() => setActiveTab('cuenta')}
+          ><i className="bi bi-layers" /> Cuenta abierta</button>
+          <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'pendiente'}
@@ -672,7 +704,25 @@ export default function VentaFinalizarOperacionModal({
           </button>
         </div>
 
-        <div className="ventas-modal-body ventas-finalizar-modal__body">
+        <div className={`ventas-modal-body ventas-finalizar-modal__body ${activeTab === 'cuenta' ? 'is-account-choice' : ''}`}>
+          {activeTab === 'cuenta' ? <div className="ventas-account-choice">
+            <h3>Cuenta abierta</h3>
+            <p>Este carrito se agregará como un consumo independiente.</p>
+            <button type="button" className="btn btn-primary" disabled={isSubmitting || !composer.canContinue}
+              onClick={() => onStartAccount?.({ operation: 'ABRIR', id_sucursal: composer.selectedSucursalId })}>Abrir cuenta nueva</button>
+            <h4>Agregar a una cuenta de la sucursal</h4>
+            {accountsLoading ? <p>Cargando cuentas…</p> : null}
+            {accountsError ? <p role="alert">{accountsError}</p> : null}
+            <div className="ventas-account-choice__list">
+              {openAccounts.map((account) => <button type="button" key={account.id_cuenta_abierta}
+                disabled={accountsLoading || isSubmitting || !composer.canContinue}
+                onClick={() => void chooseExistingAccount(account.id_cuenta_abierta)}>
+                <strong>{account.referencia || `Cuenta #${account.id_cuenta_abierta}`}</strong>
+                <span>{account.nombre_cliente || 'Consumidor final'} · {composer.formatCurrency(account.monto_pendiente)}</span>
+              </button>)}
+              {!accountsLoading && !openAccounts.length ? <p>No hay cuentas abiertas en esta sucursal.</p> : null}
+            </div>
+          </div> : null}
           <div className="ventas-finalizar-modal__context" aria-label="Contexto de la venta">
             <div><i className="bi bi-basket2" /><span>Items</span><strong>{cartCount}</strong></div>
             <div><i className="bi bi-cash-stack" /><span>Total</span><strong>{composer.formatCurrency(totalWithDelivery)}</strong></div>
@@ -1007,7 +1057,7 @@ export default function VentaFinalizarOperacionModal({
           <button type="button" className="btn btn-outline-secondary" onClick={handleModalClose} disabled={isSubmitting}>
             {inline ? 'Volver al catálogo' : 'Cancelar'}
           </button>
-          {activeTab === 'pagar' ? (
+          {activeTab === 'cuenta' ? null : activeTab === 'pagar' ? (
             <button type="button" className="btn btn-primary ventas-finalizar-inline__footer-confirm" data-testid="ventas-confirmar-pago" onClick={handlePaidSubmit} disabled={!composer.canSubmit || isSubmitting}>
               {paidSubmitting || saving ? 'Guardando...' : 'Confirmar pago y enviar pedido'}
             </button>
@@ -1017,7 +1067,7 @@ export default function VentaFinalizarOperacionModal({
             </button>
           )}
         </footer>
-        {inline && checkoutActionHost ? createPortal(
+        {inline && checkoutActionHost && activeTab !== 'cuenta' ? createPortal(
           <button type="button" className="btn btn-primary ventas-cart-checkout-action__button"
             onClick={activeTab === 'pagar' ? handlePaidSubmit : handlePendingSubmit}
             disabled={activeTab === 'pagar' ? !composer.canSubmit || isSubmitting : isSubmitting || pendingContextLoading}>

@@ -26,6 +26,8 @@ const DashboardLayout = () => {
   const location = useLocation();
   const { user } = useAuth();
   const [isSidebarCollapsed, setSidebarCollapsed] = useState(() => readStoredSidebarState());
+  const [pedidosSection, setPedidosSection] = useState(() =>
+    typeof window === 'undefined' ? 'pedidos' : window.sessionStorage.getItem('ventas.pedidos.section') || 'pedidos');
   const [cajaMenuLocationKey, setCajaMenuLocationKey] = useState(null);
   const cajaMenuRef = useRef(null);
   const cajaMenuTriggerRef = useRef(null);
@@ -34,9 +36,16 @@ const DashboardLayout = () => {
   const isPantallaCocina = (Array.isArray(user?.roles) ? user.roles : [])
     .some((role) => SCREEN_MODE_ROLES.has(normalizeRoleName(role)));
   const isPantallaCocinaRoute = isPantallaCocina && location.pathname.startsWith("/dashboard/cocina");
+  const ventasTab = new URLSearchParams(location.search).get("tab");
   const isCajaRoute = location.pathname.startsWith("/dashboard/ventas")
-    && new URLSearchParams(location.search).get("tab") === "caja";
+    && (ventasTab === 'caja' || (ventasTab === 'pedidos' && pedidosSection === 'cuentas'));
   const isCajaMenuOpen = isCajaRoute && cajaMenuLocationKey === location.key;
+
+  useEffect(() => {
+    const onSectionChange = (event) => setPedidosSection(event.detail);
+    window.addEventListener('ventas:pedidos-section', onSectionChange);
+    return () => window.removeEventListener('ventas:pedidos-section', onSectionChange);
+  }, []);
 
   const closeCajaMenu = useCallback(() => {
     setCajaMenuLocationKey(null);

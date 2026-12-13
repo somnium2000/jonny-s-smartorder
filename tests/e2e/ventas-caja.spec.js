@@ -598,6 +598,8 @@ test.describe('Caja: checkout integrado responsive', () => {
       else if (path === '/ventas/caja/bootstrap') payload = bootstrap;
       else if (path === '/ventas/cajas/mi-asignacion-activa' || path === '/ventas/cajas/mi-sesion-activa') payload = { ...session, estado_operativo: 'SESION_ACTIVA_USUARIO', puede_operar: true };
       else if (path === '/ventas/pedidos-pendientes') payload = { items: [], total: 0, monto: 0 };
+      else if (path === '/ventas/cuentas-abiertas') payload = { items: [{ id_cuenta_abierta: 42, id_sucursal: 1, referencia: 'Mesa QA', estado: 'ABIERTA', version: 3, monto_pendiente: '250.00' }], total: 1, page_size: 20 };
+      else if (path === '/ventas/cuentas-abiertas/42') payload = { id_cuenta_abierta: 42, id_sucursal: 1, referencia: 'Mesa QA', estado: 'ABIERTA', version: 3, monto_pendiente: '250.00' };
       else if (path === '/ventas/catalogos/recetas') payload = recipes;
       else if (path === '/ventas/catalogos/extras-permitidos') payload = [{ id_extra: 901, codigo: 'PAPAS', nombre: 'Papas extra', precio: 20, estado: true, disponible: true, inventario_configurado: true, id_insumo: 1, stock_disponible: 100, cantidad_consumo_base: 1 }];
       else if (path.startsWith('/ventas/catalogos/') || path.startsWith('/ventas/')) payload = [];
@@ -614,6 +616,9 @@ test.describe('Caja: checkout integrado responsive', () => {
     await page.evaluate(() => localStorage.setItem('smartorder_auth_session_hint', '1'));
     await openCaja(page);
     await expect(page.getByRole('button', { name: 'Alitas', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.ventas-catalog-filter').first()).toHaveText('Alitas');
+    await expect(page.locator('.ventas-caja-page .vcp-card__media').first()).toBeHidden();
+    await page.screenshot({ path: testInfo.outputPath('catalogo-1366.png') });
     for (let index = 0; index < recipes.length; index += 1) {
       await page.getByRole('button', { name: 'Agregar ' + recipes[index].nombre_receta }).click();
       await resolveComplementModalIfOpen(page);
@@ -624,6 +629,15 @@ test.describe('Caja: checkout integrado responsive', () => {
     const checkout = await openFinalize(page);
     await expect(page.locator('.ventas-caja-layout__catalog')).toBeHidden();
     await expect(page.locator('.ventas-caja-layout__cart')).toContainText('10 items');
+    const checkoutGeometry = await page.evaluate(() => ({
+      formBottom: document.querySelector('.ventas-finalizar-inline .ventas-modal-footer').getBoundingClientRect().top,
+      modalityBottom: document.querySelector('.ventas-finalizar-inline [aria-label="Modalidad"]').getBoundingClientRect().bottom,
+      documentWidth: document.documentElement.scrollWidth,
+      documentHeight: document.documentElement.scrollHeight
+    }));
+    expect(checkoutGeometry.modalityBottom).toBeLessThanOrEqual(checkoutGeometry.formBottom);
+    expect(checkoutGeometry.documentWidth).toBeLessThanOrEqual(1366 + GEOMETRY_TOLERANCE_PX);
+    expect(checkoutGeometry.documentHeight).toBeLessThanOrEqual(768 + GEOMETRY_TOLERANCE_PX);
     await page.screenshot({ path: testInfo.outputPath('checkout-1366.png') });
     await checkout.getByRole('button', { name: 'Monto exacto' }).click();
     const amount = checkout.getByTestId('ventas-pago-monto-recibido');
@@ -647,6 +661,10 @@ test.describe('Caja: checkout integrado responsive', () => {
     await expect(checkout.getByText('Direccion de entrega (opcional)')).toBeVisible();
     await expect(page.locator('.ventas-cart-checkout-action__button')).toHaveText('Crear pedido pendiente');
     await expect(page.locator('.ventas-cart-checkout-action__button')).toBeVisible();
+    await checkout.getByRole('tab', { name: 'Cuenta abierta' }).click();
+    await expect(checkout.getByRole('button', { name: 'Abrir cuenta nueva' })).toBeVisible();
+    await expect(checkout.getByText('Agregar a una cuenta de la sucursal')).toBeVisible();
+    await checkout.getByRole('tab', { name: 'Pagar ahora' }).click();
 
     await page.setViewportSize({ width: 900, height: 768 });
     await checkout.getByRole('button', { name: 'Volver al catálogo' }).last().click();
@@ -677,6 +695,12 @@ test.describe('Caja: checkout integrado responsive', () => {
     await page.keyboard.press('Escape');
     await expect.poll(async () => page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Abrir menú principal');
     expect(mutations.filter(({ path }) => /\/ventas\/(?:ventas|pedidos-pendientes|pedidos\/\d+\/cobrar)/.test(path))).toHaveLength(0);
+    await page.setViewportSize({ width: 1366, height: 768 });
+    const accountCheckout = await openFinalize(page);
+    await accountCheckout.getByRole('tab', { name: 'Cuenta abierta' }).click();
+    await accountCheckout.getByRole('button', { name: /Mesa QA/ }).click();
+    await expect(page.getByText(/Cuenta #42.*acumulado/)).toBeVisible();
+    expect(mutations).toHaveLength(0);
   });
 });
 
@@ -773,6 +797,7 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
   test('muestra consumos historicos, precuenta y solo el nuevo consumo', async ({ page }, testInfo) => {
     const mutations = [];
     let allowAccountOpen = false;
+    let accountOpened = false;
     let allowAccountCharge = false;
     let accountClosed = false;
     const printJobs = [];
@@ -804,6 +829,7 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
       const method = request.method().toUpperCase();
       if (url.hostname.endsWith('.supabase.co')) { await route.abort('blockedbyclient'); return; }
       if (allowAccountOpen && method === 'POST' && path === '/ventas/cuentas-abiertas') {
+        accountOpened = true;
         mutations.push({ method, path, body: request.postDataJSON() });
         await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({
           id_cuenta_abierta: 43, id_pedido: 1004, id_sucursal: 1, estado: 'ABIERTA', version: 1,
@@ -845,7 +871,9 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
         departamentos: [{ id_tipo_departamento: 5, nombre_departamento: 'Alitas' }],
         departamento_activo: { id_tipo_departamento: 5 }, recetas: recipes, sesion_caja: session }, meta: {} };
       else if (path === '/ventas/cajas/mi-asignacion-activa' || path === '/ventas/cajas/mi-sesion-activa') payload = { ...session, estado_operativo: 'SESION_ACTIVA_USUARIO', puede_operar: true };
-      else if (path === '/ventas/cuentas-abiertas') payload = { items: accountClosed ? [] : [account], total: accountClosed ? 0 : 1, page_size: 20 };
+      else if (path === '/ventas/cuentas-abiertas') payload = { items: accountClosed ? [] : [
+        ...(accountOpened ? [{ ...account, id_cuenta_abierta: 43, referencia: 'Mesa nueva', monto_pendiente: '140.00', pedidos_count: 1, version: 1 }] : []), account
+      ], total: accountClosed ? 0 : accountOpened ? 2 : 1, page_size: 20 };
       else if (path === '/ventas/cuentas-abiertas/metodos-pago') payload = { items: [
         { id_metodo_pago: 1, codigo: 'EFECTIVO', nombre: 'Efectivo', afecta_efectivo: true },
         { id_metodo_pago: 2, codigo: 'TARJETA', nombre: 'Tarjeta', afecta_efectivo: false },
@@ -853,6 +881,10 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
       ] };
       else if (path === '/ventas/cuentas-abiertas/42') payload = { ...account,
         ...(accountClosed ? { estado: 'CERRADA', monto_pendiente: '0.00', version: 4 } : {}), pedidos: orders };
+      else if (path === '/ventas/cuentas-abiertas/43') payload = { ...account, id_cuenta_abierta: 43, referencia: 'Mesa nueva', monto_pendiente: '140.00', pedidos_count: 1, version: 1,
+        pedidos: [{ id_pedido: 1004, fecha_hora_pedido: '2026-12-06T12:04:00', estado_preparacion: 'EN_COCINA', monto_pendiente: '140.00', items: [{ id_detalle_pedido: 2004, cantidad: 1, nombre_item: 'Nuevo consumo de alitas', total: '140.00' }] }] };
+      else if (path === '/ventas/pedidos/1004/comanda') payload = { id_pedido: 1004, numero_pedido: 'PED-01004', id_sucursal: 1, nombre_sucursal: 'Tegucigalpa',
+        total_productos: 1, items: [{ id_receta: 91, tipo_item: 'RECETA', cantidad: 1, nombre_item: 'Nuevo consumo de alitas' }] };
       else if (path === '/ventas/cuentas-abiertas/42/precuenta') payload = { ...account,
         leyenda: 'Precuenta no fiscal', subtotal: '350.00', descuentos: '0.00', impuestos: '35.00',
         items: orders.flatMap((order) => order.items) };
@@ -898,7 +930,7 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
     await page.setViewportSize({ width: 900, height: 768 });
     await page.reload();
     await page.getByRole('tab', { name: 'Cuentas abiertas' }).click();
-    await page.getByRole('button', { name: 'Ver cuenta' }).click();
+    await page.locator('.cuentas-abiertas__card').filter({ hasText: 'Mesa 4' }).getByRole('button', { name: 'Ver cuenta' }).click();
     await expect(page.getByRole('region', { name: 'Mesa 4' })).toBeVisible();
     await page.getByRole('region', { name: 'Mesa 4' }).getByRole('button', { name: 'Ver precuenta' }).click();
     await expect(page.getByRole('button', { name: 'Imprimir precuenta' })).toBeVisible();
@@ -907,11 +939,11 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
       detailLeft: document.querySelector('.cuentas-abiertas__detail').getBoundingClientRect().left,
       detailRight: document.querySelector('.cuentas-abiertas__detail').getBoundingClientRect().right,
       footerBottom: document.querySelector('.cuentas-abiertas__detail footer').getBoundingClientRect().bottom,
-      bottomNavTop: document.querySelector('.bottom-nav').getBoundingClientRect().top
+      viewportHeight: innerHeight
     }));
     expect(tabletGeometry.detailLeft).toBeGreaterThanOrEqual(tabletGeometry.listRight);
     expect(tabletGeometry.detailRight).toBeLessThanOrEqual(900);
-    expect(tabletGeometry.footerBottom).toBeLessThanOrEqual(tabletGeometry.bottomNavTop);
+    expect(tabletGeometry.footerBottom).toBeLessThanOrEqual(tabletGeometry.viewportHeight);
     await page.screenshot({ path: testInfo.outputPath('cuenta-detalle-900.png') });
     await page.setViewportSize({ width: 425, height: 820 });
     const dialog = page.getByRole('dialog', { name: 'Mesa 4' });
@@ -921,28 +953,20 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
     await expect(page.getByText(/Cuenta #42.*acumulado/)).toBeVisible();
     await page.getByRole('button', { name: 'Agregar Nuevo consumo de alitas' }).click();
     await page.getByRole('button', { name: 'Abrir carrito de venta' }).click();
-    await page.getByRole('dialog', { name: /Nuevo consumo/ }).getByRole('button', { name: /Continuar con cuenta/ }).click();
-    await expect(page.getByText('Este carrito contiene solo los artículos nuevos.')).toBeVisible();
-    expect(await page.locator('.ventas-caja-mobile-cart-sheet').count()).toBe(0);
-    const accountCheckoutOrder = await page.evaluate(() => ({
-      checkoutTop: document.querySelector('.cuenta-consumo-checkout').getBoundingClientRect().top,
-      sessionBottom: document.querySelector('.ventas-caja__session-panel').getBoundingClientRect().bottom
-    }));
-    expect(accountCheckoutOrder.checkoutTop).toBeGreaterThanOrEqual(accountCheckoutOrder.sessionBottom - GEOMETRY_TOLERANCE_PX);
+    await expect(page.getByRole('dialog', { name: /Nuevo consumo/ }).getByRole('button', { name: 'Confirmar consumo' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: /Nuevo consumo/ }).getByText('Saldo resultante')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('cuenta-consumo-mobile.png') });
-    await page.locator('.cuenta-consumo-checkout header').getByRole('button', { name: 'Volver a Pedidos' }).click();
+    await page.getByRole('dialog', { name: /Nuevo consumo/ }).getByRole('button', { name: 'Cerrar carrito' }).click();
+    await page.getByRole('button', { name: 'Volver a Pedidos' }).click();
+    await page.getByRole('dialog', { name: 'Mesa 4' }).getByRole('button', { name: 'Cerrar detalle' }).click();
     await page.getByRole('button', { name: 'Abrir cuenta' }).click();
     await page.getByRole('button', { name: 'Agregar Nuevo consumo de alitas' }).click();
+    await page.getByRole('textbox', { name: 'Referencia' }).fill('Mesa nueva');
     await page.getByRole('button', { name: 'Abrir carrito de venta' }).click();
-    await page.getByRole('dialog', { name: /Nuevo consumo/ }).getByRole('button', { name: /Continuar con cuenta/ }).click();
-    await page.getByRole('textbox', { name: 'Referencia de cuenta (opcional)' }).fill('Mesa nueva');
-    await page.getByRole('button', { name: 'Volver al catálogo' }).click();
-    await page.getByRole('button', { name: 'Abrir carrito de venta' }).click();
-    await page.getByRole('dialog', { name: /Nuevo consumo/ }).getByRole('button', { name: /Continuar con cuenta/ }).click();
-    await expect(page.getByRole('textbox', { name: 'Referencia de cuenta (opcional)' })).toHaveValue('Mesa nueva');
+    await expect(page.getByRole('textbox', { name: 'Referencia' })).toHaveValue('Mesa nueva');
     expect(mutations).toEqual([]);
     allowAccountOpen = true;
-    await page.getByRole('button', { name: 'Abrir cuenta y enviar pedido' }).click();
+    await page.getByRole('dialog', { name: /Nuevo consumo/ }).getByRole('button', { name: 'Confirmar consumo' }).click();
     const printPrompt = page.getByRole('dialog', { name: 'Enviar comanda a cocina' });
     await expect(printPrompt).toBeVisible();
     await expect(printPrompt).toContainText('PED-01004');
@@ -950,8 +974,9 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
     expect(mutations).toHaveLength(1);
     expect(mutations[0].body.items).toHaveLength(1);
     await printPrompt.getByRole('button', { name: 'Ahora no' }).click();
-    await page.getByRole('tab', { name: 'Cuentas abiertas' }).click();
-    await page.getByRole('button', { name: 'Ver cuenta' }).click();
+    await expect(page.getByRole('dialog', { name: 'Mesa nueva' })).toBeVisible();
+    await page.getByRole('dialog', { name: 'Mesa nueva' }).getByRole('button', { name: 'Cerrar detalle' }).click();
+    await page.locator('.cuentas-abiertas__card').filter({ hasText: 'Mesa 4' }).getByRole('button', { name: 'Ver cuenta' }).click();
     const mobileAccount = page.getByRole('dialog', { name: 'Mesa 4' });
     await expect(mobileAccount).toBeVisible();
     await mobileAccount.getByRole('button', { name: 'Cobrar' }).click();

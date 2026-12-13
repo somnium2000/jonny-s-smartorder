@@ -295,7 +295,8 @@ describe('acciones independientes de impresion en ventas', () => {
     const end = source.indexOf('const handleSuccessfulPendingOrderPaymentPrint', start);
     const flow = source.slice(start, end);
     assert.match(flow, /resolvePendingOrderComandaPrompt/);
-    assert.match(flow, /setComandaPrompt\(resolution\.prompt\)/);
+    assert.match(flow, /ventasService\.getPedidoComanda\(comanda\.id_pedido\)/);
+    assert.match(flow, /setComandaPrompt\(createComandaPrompt/);
     assert.doesNotMatch(flow, /AGENT_PRINT_MODE|executeComandaPrint|enqueueAgentPrintAction/);
   });
 

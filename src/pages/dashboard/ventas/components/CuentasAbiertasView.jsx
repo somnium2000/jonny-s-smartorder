@@ -106,6 +106,11 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
     catch (cause) { setError(messageFor(cause)); setDetail(null); }
   };
   useEffect(() => {
+    if (!selectedId && !initialAccountId && listing.items?.[0]) {
+      void openDetail(listing.items[0].id_cuenta_abierta, null);
+    }
+  }, [initialAccountId, listing.items, selectedId]);
+  useEffect(() => {
     if (idSucursal && Number(initialAccountId) > 0) void openDetail(Number(initialAccountId), null);
   }, [idSucursal, initialAccountId]);
   const refresh = async () => {
@@ -183,7 +188,7 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
   return (
     <section className="cuentas-abiertas" aria-label="Cuentas abiertas">
       <div className="cuentas-abiertas__toolbar">
-        <div><h2>Cuentas abiertas</h2><p>Consumos agrupados por cuenta, con cobro único al cierre.</p></div>
+        <div><h2>Cuentas abiertas</h2></div>
         {scopeControl}
         <button type="button" className="btn btn-primary" disabled={!idSucursal || !sessionId || !!pending || sessionLoading}
           onClick={() => onStartAccount({ operation: 'ABRIR', id_sucursal: idSucursal })}>Abrir cuenta</button>
@@ -199,7 +204,7 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
       <div className="cuentas-abiertas__workspace">
       <div className="cuentas-abiertas__master">
       <div className="cuentas-abiertas__filters">
-        <label>Buscar cuenta, referencia o cliente<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
+        <label><span className="visually-hidden">Buscar cuenta, referencia o cliente</span><input type="search" placeholder="Buscar mesa, nombre o cuenta" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
         <label>Estado<select value={estado} onChange={(event) => setEstado(event.target.value)}>
           <option value="ABIERTA">Abiertas</option><option value="CERRADA">Cerradas</option><option value="TODAS">Todas</option>
         </select></label>
@@ -228,7 +233,7 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
             <p>#{detail.id_cuenta_abierta} · {detail.estado} · Abierta {dateLabel(detail.fecha_apertura)}</p></div>
             <button type="button" aria-label="Cerrar detalle" onClick={closeDetail}>×</button></header>
           <div className="cuentas-abiertas__detail-body">
-            <p>Cliente: {detail.nombre_cliente || 'Consumidor final'} · Saldo: <strong>{formatCurrency(detail.monto_pendiente)}</strong></p>
+            <p className="cuentas-abiertas__account-client">Cliente: {detail.nombre_cliente || 'Consumidor final'}</p>
             {detail.pedidos?.map((order) => <section className="cuentas-abiertas__order" key={order.id_pedido}>
               <h3>Pedido #{order.id_pedido} <small>{dateLabel(order.fecha_hora_pedido)} · {order.estado_preparacion} · {formatCurrency(order.monto_pendiente)}</small></h3>
               <ul>{order.items?.map((item) => <li key={item.id_detalle_pedido}>
@@ -258,6 +263,7 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
               <button type="button" className="btn btn-primary" disabled={!canPay || busy} onClick={charge}>{busy ? 'Cobrando…' : `Confirmar cobro · ${formatCurrency(detail.monto_pendiente)}`}</button>
             </section> : null}
           </div>
+          <div className="cuentas-abiertas__balance">Saldo por cobrar <strong>{formatCurrency(detail.monto_pendiente)}</strong></div>
           <footer>
             {pending && Number(pending.idCuenta) === Number(detail.id_cuenta_abierta) ? <button type="button"
               onClick={recover} disabled={busy || Number(pending.idUsuario) !== Number(idUsuario) || Number(pending.idSucursal) !== Number(idSucursal)}>

@@ -109,3 +109,30 @@
 .cuenta-consumo-checkout button { min-height: 42px; }
 @media (max-width: 991.98px) { .cuenta-consumo-checkout { grid-row: 3; min-height: 340px; } }
 @media (max-width: 600px) { .cuenta-consumo-checkout__fields { grid-template-columns: 1fr; } .cuenta-consumo-checkout header, .cuenta-consumo-checkout footer { flex-wrap: wrap; } }
+
+@media (min-width: 768px) {
+  .ventas-pedidos-page:has(.cuentas-abiertas) { padding: 0; }
+  .ventas-pedidos-page:has(.cuentas-abiertas) .ventas-pedidos-section-tabs { padding: 4px 10px; }
+  .cuentas-abiertas { display: flex; flex-direction: column; height: calc(100dvh - 132px); min-height: 0; padding: 4px 10px 8px; }
+  .cuentas-abiertas__toolbar { min-height: 44px; }
+  .cuentas-abiertas__toolbar h2 { font-size: 1.45rem; font-weight: 800; }
+  .cuentas-abiertas__workspace { flex: 1; grid-template-columns: minmax(280px, 36%) minmax(0, 1fr); gap: 10px; min-height: 0; margin-top: 6px; }
+  .cuentas-abiertas__master { padding: 10px; }
+  .cuentas-abiertas__filters { gap: 6px; margin-bottom: 8px; }
+  .cuentas-abiertas__filters label:first-child { flex-basis: 100%; }
+  .cuentas-abiertas__list { flex: 1; min-height: 0; max-height: none; }
+  .cuentas-abiertas__card { padding: 12px; cursor: pointer; }
+  .cuentas-abiertas__card p { margin: 4px 0 8px; }
+  .cuentas-abiertas__detail { height: 100%; min-height: 0; }
+  .cuentas-abiertas__detail header { padding: 9px 12px; }
+  .cuentas-abiertas__detail header h2 { font-size: 1.4rem; font-weight: 800; }
+  .cuentas-abiertas__detail-body { padding: 6px 12px; }
+  .cuentas-abiertas__account-client { margin: 4px 0; }
+  .cuentas-abiertas__order { padding: 7px 0; }
+  .cuentas-abiertas__order ul { margin-top: 3px; }
+  .cuentas-abiertas__balance { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 12px; padding: 8px 12px; border-radius: 9px; background: #fff0e4; color: #b8440d; font-size: 1.1rem; font-weight: 800; }
+  .cuentas-abiertas__balance strong { font-size: 1.5rem; }
+  .cuentas-abiertas__detail footer { flex-wrap: nowrap; justify-content: space-between; padding: 9px 12px; }
+  .cuentas-abiertas__detail footer button { flex: 1; min-height: 44px; font-weight: 700; }
+  .cuentas-abiertas__detail footer button:last-child { background: #bf4e0d; color: #fff; border-color: #bf4e0d; }
+}

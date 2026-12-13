@@ -136,6 +136,7 @@ export default function VentasPage() {
   const [selectedVenta, setSelectedVenta] = useState(null);
   const [selectedVentaReversion, setSelectedVentaReversion] = useState(null);
   const [accountDraft, setAccountDraft] = useState(null);
+  const [returnAccountId, setReturnAccountId] = useState(null);
   useEffect(() => { setAccountDraft(null); }, [authenticatedUserId]);
   const [comandaPrompt, setComandaPrompt] = useState(createClosedComandaPrompt);
   const detailRequestRef = useRef(0);
@@ -632,14 +633,25 @@ export default function VentasPage() {
     return response;
   };
 
-  const handlePendingOrderCreatedPrintPrompt = (comanda) => {
+  const handlePendingOrderCreatedPrintPrompt = async (comanda) => {
     const resolution = resolvePendingOrderComandaPrompt(comanda);
     if (resolution.status === 'review') {
       openToast('PEDIDO REQUIERE REVISION', 'El pedido contiene lineas invalidas y no fue enviado a cocina.', 'warning');
       return;
     }
     if (!resolution.prompt) return;
-    setComandaPrompt(resolution.prompt);
+    let confirmedComanda = comanda;
+    try {
+      const canonical = await ventasService.getPedidoComanda(comanda.id_pedido);
+      confirmedComanda = { ...comanda, ...canonical };
+    } catch {
+      // El pedido ya fue confirmado; un fallo al leer su detalle no lo revierte.
+    }
+    const branch = sucursales.find((item) => Number(item.id_sucursal) === Number(confirmedComanda.id_sucursal));
+    setComandaPrompt(createComandaPrompt({
+      ...resolution.prompt,
+      venta: { ...confirmedComanda, nombre_sucursal: confirmedComanda.nombre_sucursal || branch?.nombre_sucursal || null }
+    }));
     return undefined;
   };
 
@@ -1231,8 +1243,9 @@ export default function VentasPage() {
       {activeTab === 'caja' ? (
         <CajaView
           accountDraft={accountDraft}
+          onStartAccount={setAccountDraft}
           onExitAccount={() => { setAccountDraft(null); goToTab('pedidos'); }}
-          onAccountCompleted={(response) => { handleAccountOrderConfirmed(response); setAccountDraft(null); goToTab('pedidos'); }}
+          onAccountCompleted={(response) => { void handleAccountOrderConfirmed(response); setAccountDraft(null); setReturnAccountId(response.id_cuenta_abierta); goToTab('pedidos'); }}
           sucursales={sucursales}
           isSuperAdmin={isSuperAdmin}
           userId={authenticatedUserId}
@@ -1275,6 +1288,7 @@ export default function VentasPage() {
 
       {activeTab === 'pedidos' ? (
         <PedidosView
+          returnAccountId={returnAccountId}
           onStartAccount={(draft) => { setAccountDraft(draft); goToTab('caja'); }}
           onAccountOrderConfirmed={handleAccountOrderConfirmed}
           onAccountChargeConfirmed={handleAccountChargeConfirmed}
