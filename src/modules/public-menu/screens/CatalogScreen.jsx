@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import CartSheet from '../components/catalog/CartSheet';
+import EntrySetupDialog from '../components/catalog/EntrySetupDialog';
 import AuthRequiredModal from '../components/feedback/AuthRequiredModal';
 import ConfirmModal from '../components/feedback/ConfirmModal';
 import OrderSuccessModal from '../components/feedback/OrderSuccessModal';
@@ -1715,119 +1716,18 @@ const CatalogScreen = () => {
       ) : null}
 
       {entrySetupOpen ? (
-        <div className="pm-confirm-modal__backdrop pm-entry-setup-modal__backdrop" role="presentation">
-          <div
-            className="pm-confirm-modal pm-entry-setup-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="pm-entry-setup-title"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="pm-confirm-modal__icon" aria-hidden="true">
-              <i className="bi bi-compass" />
-            </div>
-            <h2 id="pm-entry-setup-title" className="pm-confirm-modal__title">
-              SELECCIONE LA SUCURSAL DONDE PEDIRA
-            </h2>
-            <p className="pm-confirm-modal__message">
-              Configure su pedido desde el inicio. Puede cambiar esta informacion luego en la barra superior.
-            </p>
-
-            <div className="pm-entry-setup-modal__section">
-              <h3 className="pm-entry-setup-modal__section-title">
-                <i className="bi bi-geo-alt-fill" aria-hidden="true" />
-                <span>Sucursal</span>
-              </h3>
-              <div className="pm-entry-setup-modal__list" role="listbox" aria-label="Sucursales disponibles">
-                {branchesLoading ? (
-                  <div className="pm-premium-header__location-menu-state">Cargando sucursales...</div>
-                ) : null}
-
-                {!branchesLoading && branchesError ? (
-                  <button
-                    type="button"
-                    className="pm-premium-header__location-menu-item"
-                    onClick={() => reloadBranches?.()}
-                  >
-                    <i className="bi bi-arrow-clockwise" aria-hidden="true" />
-                    <span>Reintentar carga</span>
-                  </button>
-                ) : null}
-
-                {!branchesLoading && !branchesError && branches.length > 0 ? (
-                  branches.map((branch) => {
-                    const branchNumericId = Number(branch?.id || 0);
-                    const isCurrent = Number(entrySetupBranchId || 0) === branchNumericId;
-                    return (
-                      <button
-                        type="button"
-                        key={`entry-branch-${branchNumericId}`}
-                        className={`pm-premium-header__location-menu-item ${isCurrent ? 'is-current' : ''}`}
-                        onClick={() => setEntrySetupBranchId(String(branchNumericId))}
-                      >
-                        <i className="bi bi-shop" aria-hidden="true" />
-                        <span className="pm-entry-setup-modal__item-copy">
-                          <strong>{branch.displayName || branch.name || 'Sucursal'}</strong>
-                          <small className="pm-entry-setup-modal__item-meta">
-                            {branch.statusLabel || (branch?.isOpen ? 'Abierto ahora' : 'Cerrado')}
-                          </small>
-                        </span>
-                      </button>
-                    );
-                  })
-                ) : null}
-
-                {!branchesLoading && !branchesError && branches.length === 0 ? (
-                  <div className="pm-premium-header__location-menu-state">No hay sucursales disponibles.</div>
-                ) : null}
-              </div>
-            </div>
-
-            <div className="pm-entry-setup-modal__section">
-              <h3 className="pm-entry-setup-modal__section-title">
-                <i className="bi bi-house-door-fill" aria-hidden="true" />
-                <span>Tipo de pedido</span>
-              </h3>
-              <div className="pm-entry-setup-modal__list" role="listbox" aria-label="Tipos de pedido">
-                {PUBLIC_MENU_ORDER_TYPE_OPTIONS.map((option) => {
-                  const isCurrent = option.id === entrySetupOrderType;
-                  return (
-                    <button
-                      type="button"
-                      key={`entry-order-${option.id}`}
-                      className={`pm-premium-header__location-menu-item ${isCurrent ? 'is-current' : ''}`}
-                      onClick={() => setEntrySetupOrderType(option.id)}
-                    >
-                      <i className={`bi ${getOrderTypeIconById(option.id)}`} aria-hidden="true" />
-                      <span className="pm-entry-setup-modal__item-copy">
-                        <strong>{option.title}</strong>
-                        <small className="pm-entry-setup-modal__item-meta">{option.description}</small>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <p className="pm-entry-setup-modal__note">
-              Nota adicional: Podrá cambiar la sucursal o tipo de pedido en los iconos de la barra superior.
-            </p>
-
-            <div className="pm-confirm-modal__actions pm-entry-setup-modal__actions">
-              <button type="button" className="btn btn-outline-secondary" onClick={handleEntrySetupViewMenu}>
-                Ver menú
-              </button>
-              <button
-                type="button"
-                className="btn btn-dark"
-                onClick={handleEntrySetupContinue}
-                disabled={!entrySetupBranchId || !entrySetupOrderType}
-              >
-                Continuar
-              </button>
-            </div>
-          </div>
-        </div>
+        <EntrySetupDialog
+          branches={branches}
+          branchesLoading={branchesLoading}
+          branchesError={branchesError}
+          branchId={entrySetupBranchId}
+          orderType={entrySetupOrderType}
+          onBranchChange={setEntrySetupBranchId}
+          onOrderTypeChange={setEntrySetupOrderType}
+          onRetry={reloadBranches}
+          onContinue={handleEntrySetupContinue}
+          onViewMenu={handleEntrySetupViewMenu}
+        />
       ) : null}
 
       <ConfirmModal
