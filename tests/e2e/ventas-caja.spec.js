@@ -195,8 +195,9 @@ const openCaja = async (page) => {
 };
 
 const selectCatalog = async (page, kind) => {
-  await page.locator('.ventas-catalog-dropdown [role="combobox"]').click();
-  await page.getByRole('option', { name: new RegExp(`^${catalogByKind[kind]}$`, 'i') }).click();
+  const tab = page.locator('.ventas-catalog-tabs').getByRole('button', { name: catalogByKind[kind], exact: true });
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByPlaceholder(catalogSearchPlaceholderByKind[kind])).toBeVisible();
 };
 
