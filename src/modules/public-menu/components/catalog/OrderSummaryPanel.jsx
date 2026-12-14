@@ -8,8 +8,10 @@ const formatLineNote = (value) => String(value || '').trim();
 
 const OrderSummaryPanel = ({
   branchName = '',
+  orderTypeLabel = '',
   items = [],
   total = 0,
+  itemCount = 0,
   onIncrease,
   onDecrease,
   onRemove,
@@ -20,15 +22,21 @@ const OrderSummaryPanel = ({
 }) => (
   <aside className="pm-order-summary-panel" aria-label="Detalle de orden">
     <header className="pm-order-summary-panel__header">
-      <span>Detalle de orden</span>
-      <strong>{branchName || 'Sucursal'}</strong>
+      <div>
+        <h2><i className="bi bi-cart3" aria-hidden="true" /> Tu pedido</h2>
+        <p>{[branchName || 'Sucursal', orderTypeLabel].filter(Boolean).join(' · ')}</p>
+      </div>
+      <span className="pm-order-summary-panel__count">
+        {itemCount} {itemCount === 1 ? 'unidad' : 'unidades'}
+      </span>
     </header>
 
-    <div className="pm-order-summary-panel__body">
+    <div className="pm-order-summary-panel__body" role="region" aria-label="Productos de tu pedido" tabIndex={0}>
       {items.length === 0 ? (
         <div className="pm-order-summary-panel__empty">
-          <i className="bi bi-bag" aria-hidden="true" />
-          <p>Agrega productos para iniciar tu orden.</p>
+          <i className="bi bi-cart3" aria-hidden="true" />
+          <strong>Tu pedido está vacío</strong>
+          <p>Selecciona un producto del catálogo para comenzar.</p>
         </div>
       ) : (
         <ul className="pm-order-summary-panel__list">
@@ -36,7 +44,8 @@ const OrderSummaryPanel = ({
             <li key={item.line_key || item.id_detalle_menu} className="pm-order-summary-panel__item">
               <div className="pm-order-summary-panel__item-main">
                 <strong>{item.nombre}</strong>
-                <small>{currencyFormatter.format(item.subtotal || 0)}</small>
+                <span className="pm-order-summary-panel__line-total">{currencyFormatter.format(item.subtotal || 0)}</span>
+                <small>{currencyFormatter.format(item.precio_unitario || 0)} / unidad</small>
                 {formatLineNote(item?.nota) ? (
                   <span className="pm-order-summary-panel__line-note">
                     Nota: {formatLineNote(item.nota)}
@@ -54,6 +63,7 @@ const OrderSummaryPanel = ({
                   </button>
                 </div>
                 <button type="button" className="pm-order-summary-panel__remove" onClick={() => onRemove?.(item.line_key)}>
+                  <i className="bi bi-trash" aria-hidden="true" />
                   Quitar
                 </button>
               </div>
@@ -75,7 +85,9 @@ const OrderSummaryPanel = ({
         onClick={onConfirm}
       >
         {confirming ? 'Enviando...' : (disabled && items.length > 0 ? disabledReason || 'Sucursal cerrada' : 'Continuar')}
+        {!confirming && !disabled ? <i className="bi bi-chevron-right" aria-hidden="true" /> : null}
       </button>
+      {items.length > 0 ? <p>Revisa tu pedido antes de continuar.</p> : null}
     </footer>
   </aside>
 );

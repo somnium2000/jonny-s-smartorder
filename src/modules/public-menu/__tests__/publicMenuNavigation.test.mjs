@@ -28,6 +28,15 @@ const items = names.map((name, index) => ({
   extras_opciones: [],
   salsas_permitidas: []
 }));
+const paginatedItems = [
+  ...Array.from({ length: 20 }, (_, index) => ({
+    ...items[0],
+    id_detalle_menu: 200 + index,
+    id_item_base: 200 + index,
+    nombre: 'Hamburguesa ' + (index + 1)
+  })),
+  { ...items[1], nombre: 'Hamburguesa fuera de categoría' }
+];
 const heroTitles = [
   'alitas-de-pollo-bbq',
   'alitas-de-pollo-bbq-1024x683',
@@ -93,7 +102,7 @@ test('Navegación pública y carrusel', { timeout: 240_000 }, async (t) => {
   const vite = await createServer({
     mode: 'test',
     server: {
-      host: '127.0.0.1', port: 0, open: false, hmr: false,
+      host: '127.0.0.1', port: 0, strictPort: false, open: false, hmr: false,
       fs: { allow: [process.cwd(), await realpath('node_modules')] }
     }
   });
@@ -110,7 +119,7 @@ test('Navegación pública y carrusel', { timeout: 240_000 }, async (t) => {
   assert.deepEqual(slides.map((slide) => slide.title), heroTitles);
   const logo = await readFile(new URL('../../../assets/images/logo-sin-fondo.png', import.meta.url));
 
-  const open = async (browser, theme) => {
+  const open = async (browser, theme, catalogItems = items) => {
     const context = await browser.newContext({
       viewport: layout(390, 'vertical'), reducedMotion: 'reduce', serviceWorkers: 'block'
     });
@@ -149,8 +158,8 @@ test('Navegación pública y carrusel', { timeout: 240_000 }, async (t) => {
         return route.fulfill({ json: { ok: true, data: {
           menu: { id_menu: 101, id_menu_vigente: 1, id_sucursal: Number(url.searchParams.get('id_sucursal')) },
           tipo_pedido: url.searchParams.get('tipo_pedido'),
-          stats: { total: items.length, disponibles: items.length, agotados: 0 },
-          items
+          stats: { total: catalogItems.length, disponibles: catalogItems.length, agotados: 0 },
+          items: catalogItems
         } } });
       }
       if (/^\/(?:api|me|status|perfil)\b/.test(url.pathname)) {
@@ -184,6 +193,132 @@ test('Navegación pública y carrusel', { timeout: 240_000 }, async (t) => {
     const browser = await engine.launch(options);
     try {
       for (const theme of ['light', 'dark']) {
+        await t.test(browserName + ' ' + theme + ': catálogo y pedido', async () => {
+          const { context, page, categories, menu, writes, browserErrors } = await open(browser, theme, paginatedItems);
+          try {
+            await page.setViewportSize({ width: 1440, height: 900 });
+            await menu.click();
+            await categories.getByRole('button', { name: 'Hamburguesas', exact: true }).click();
+            const layout = page.locator('.pm-menu-layout');
+            const catalog = layout.getByRole('main');
+            const results = catalog.locator('.pm-menu-layout__results');
+            const products = results.getByRole('article');
+            const search = catalog.getByRole('searchbox');
+            const pagination = catalog.getByRole('navigation', { name: 'Paginación de productos' });
+            const order = layout.locator('.pm-order-summary-panel');
+            const orderBody = order.locator('.pm-order-summary-panel__body');
+            const lines = order.getByRole('listitem');
+            const total = order.locator('.pm-order-summary-panel__total strong');
+            const confirm = order.getByRole('button', { name: 'Continuar' });
+            const take = async (label) => {
+              if (!evidence) return;
+              const size = page.viewportSize();
+              await page.evaluate(() => document.fonts.ready);
+              await page.screenshot({
+                path: path.join(evidence, [browserName, theme, size.width, label].join('-') + '.png')
+              });
+            };
+            const centered = async () => {
+              const workspace = await layout.boundingBox();
+              const box = await order.boundingBox();
+              assert.ok(Math.abs((box.y + box.height / 2) - (workspace.y + workspace.height / 2)) <= 2);
+              assert.ok(box.y >= workspace.y - 1 && box.y + box.height <= workspace.y + workspace.height + 1);
+              await inside(confirm, page.viewportSize());
+              await inside(total, page.viewportSize());
+              return box;
+            };
+
+            await expect(products.first()).toBeVisible();
+            await expect(pagination).toHaveCount(1);
+            assert.ok((await pagination.boundingBox()).y > (await products.last().boundingBox()).y);
+            await expect(confirm).toBeDisabled();
+            const empty = await centered();
+            await take('pedido-vacio');
+
+            await pagination.scrollIntoViewIfNeeded();
+            await take('paginacion-inferior');
+            await pagination.getByRole('button', { name: 'Página siguiente' }).click();
+            await expect(pagination.getByRole('status')).toHaveText('10–18 de 20 productos');
+            await expect(products.first().getByRole('heading')).toHaveText('Hamburguesa 10');
+            await search.fill('fuera de categoría');
+            await expect(products).toHaveCount(0);
+            await expect(catalog.getByText('No encontramos productos', { exact: true })).toBeVisible();
+            await search.fill('Hamburguesa 20');
+            await expect(products).toHaveCount(1);
+            await expect(products.first().getByRole('heading')).toHaveText('Hamburguesa 20');
+            await expect(pagination).toHaveCount(0);
+            await catalog.getByRole('button', { name: 'Limpiar búsqueda' }).click();
+            await expect(search).toBeFocused();
+            await expect(pagination.getByRole('status')).toHaveText('1–9 de 20 productos');
+            await expect(products.first().getByRole('heading')).toHaveText('Hamburguesa 1');
+
+            const add = (index) => products.nth(index).getByRole('button', { name: 'Ordenar' }).click();
+            await add(0);
+            await expect(lines).toHaveCount(1);
+            await products.first().getByRole('button', { name: 'Agregar unidad' }).click();
+            await expect(total).toContainText('40.00');
+            await lines.first().getByRole('button', { name: 'Quitar unidad' }).click();
+            await expect(total).toContainText('20.00');
+            await add(1);
+            await expect(lines).toHaveCount(2);
+            const small = await centered();
+            assert.ok(small.y < empty.y && small.y + small.height > empty.y + empty.height);
+            await take('pedido-pequeno');
+
+            for (let index = 2; index < 9; index += 1) await add(index);
+            await expect(lines).toHaveCount(9);
+            await expect(total).toContainText('180.00');
+            await centered();
+            await take('pedido-largo');
+            await page.setViewportSize({ width: 1024, height: 600 });
+            await expect(products).toHaveCount(8);
+            const footerBefore = await confirm.boundingBox();
+            const pageScroll = await page.evaluate(() => window.scrollY);
+            await results.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+            const catalogBefore = await results.evaluate((element) => element.scrollTop);
+            assert.ok(catalogBefore > 0);
+            assert.deepEqual(await confirm.boundingBox(), footerBefore);
+            await orderBody.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+            assert.ok(await orderBody.evaluate((element) => element.scrollTop > 0));
+            assert.equal(await results.evaluate((element) => element.scrollTop), catalogBefore);
+            assert.deepEqual(await confirm.boundingBox(), footerBefore);
+            await results.evaluate((element) => { element.scrollTop = 0; });
+            assert.deepEqual(await confirm.boundingBox(), footerBefore);
+            assert.equal(await page.evaluate(() => window.scrollY), pageScroll);
+
+            for (const [width, height, productCount] of [
+              [320, 620, 6], [390, 844, 6], [600, 375, 6], [767, 620, 6],
+              [768, 1024, 8], [768, 340, 8], [1099, 650, 8], [1100, 650, 9],
+              [1599, 900, 9], [1600, 900, 12], [1920, 1080, 12]
+            ]) {
+              await page.setViewportSize({ width, height });
+              await page.evaluate(() => window.scrollTo(0, 0));
+              await expect(products).toHaveCount(productCount);
+              assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+              if (width >= 768) {
+                await expect(order).toBeVisible();
+                await centered();
+              } else {
+                await expect(order).toBeHidden();
+                const mobileBar = page.getByRole('button', { name: 'Abrir carrito' });
+                await expect(mobileBar).toBeVisible();
+                if (width === 390) {
+                  await expect(mobileBar).toHaveCSS('background-color', theme === 'light' ? 'rgb(255, 250, 244)' : 'rgb(32, 21, 14)');
+                  await mobileBar.click();
+                  const cart = page.getByRole('dialog', { name: 'Tu pedido' });
+                  await expect(cart.getByRole('listitem')).toHaveCount(9);
+                  await cart.getByRole('button', { name: 'Cerrar carrito' }).click();
+                }
+              }
+              if ([390, 600, 768].includes(width) && height > 350) await take('catalogo');
+            }
+            assert.deepEqual(writes, []);
+            assert.deepEqual(browserErrors, []);
+          } finally {
+            await context.close();
+          }
+        });
+
         await t.test(browserName + ' ' + theme + ': cuadrícula de categorías', async () => {
           const { context, page, header, categories, menu, writes, browserErrors } = await open(browser, theme);
           try {

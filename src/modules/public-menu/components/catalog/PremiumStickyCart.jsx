@@ -6,6 +6,7 @@ const PremiumStickyCart = ({
   itemCount = 0,
   total = 0,
   disabled = false,
+  showEmpty = false,
   pulse = false,
   onOpenCart
 }) => (
@@ -13,6 +14,7 @@ const PremiumStickyCart = ({
     itemCount={itemCount}
     total={total}
     disabled={disabled}
+    showEmpty={showEmpty}
     pulse={pulse}
     onClick={onOpenCart}
   />

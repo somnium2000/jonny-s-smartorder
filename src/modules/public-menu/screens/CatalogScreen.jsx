@@ -432,6 +432,7 @@ const CatalogScreen = () => {
     error,
     syncWarning,
     stats,
+    searchTerm,
     setSearchTerm,
     setSelectedCategory,
     reloadCatalog
@@ -1370,7 +1371,7 @@ const CatalogScreen = () => {
 
   return (
     <section
-      className={`pm-screen pm-catalog-screen ${totalItems > 0 ? 'pm-catalog-screen--with-cart' : ''} ${shouldUseFixedHeader ? 'pm-catalog-screen--header-fixed' : ''}`.trim()}
+      className={`pm-screen pm-catalog-screen ${hasSelectedCategory ? 'pm-catalog-screen--browsing' : ''} ${totalItems > 0 ? 'pm-catalog-screen--with-cart' : ''} ${shouldUseFixedHeader ? 'pm-catalog-screen--header-fixed' : ''}`.trim()}
       aria-label="Catalogo publico"
     >
       <PremiumCatalogHeader
@@ -1481,31 +1482,22 @@ const CatalogScreen = () => {
           />
         ) : null}
 
-        {!loading && !isCatalogLanding && !filteredProducts.length ? (
-          <StateBlock
-            variant="empty"
-            title={selectedCategory === 'all' ? 'Sin elementos disponibles' : 'Sin resultados'}
-            description={
-              selectedCategory === 'all'
-                ? 'No hay elementos del menu disponibles para ordenar en este momento.'
-                : 'No encontramos elementos disponibles en esta categoria.'
-            }
-            actionLabel="Ver todo"
-            onAction={() => {
-              handleSelectCategory('all');
-            }}
-          />
-        ) : null}
-
-        {hasVisibleProducts ? (
+        {hasSelectedCategory ? (
           <PremiumProductSection
+            key={selectedCategory}
             categoryTitle={activeCategoryLabel}
             filteredProducts={filteredProducts}
+            loading={loading}
+            searchTerm={searchTerm}
+            onSearch={setSearchTerm}
+            onShowAll={() => handleSelectCategory('all')}
             recentlyAddedId={recentlyAddedId}
             cartQuantityByDetail={cartQuantityByDetail}
             cartItems={cartItems}
             total={total}
+            itemCount={totalItems}
             branchName={state.selectedBranch?.displayName || state.selectedBranch?.name}
+            orderTypeLabel={orderTypeLabel}
             confirmingOrder={confirmingOrder}
             orderDisabled={orderDisabled}
             orderDisabledReason={orderDisabledReason}
@@ -1527,7 +1519,8 @@ const CatalogScreen = () => {
       <PremiumStickyCart
         itemCount={totalItems}
         total={total}
-        disabled={totalItems <= 0}
+        showEmpty={hasSelectedCategory}
+        disabled={!hasSelectedCategory && totalItems <= 0}
         pulse={cartFabPulse}
         onOpenCart={() => setCartOpen(true)}
       />

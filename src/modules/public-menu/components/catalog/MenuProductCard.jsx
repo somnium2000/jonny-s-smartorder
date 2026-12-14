@@ -1,8 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import EmptyProductImagePlaceholder from './EmptyProductImagePlaceholder';
 import SoldOutBadge from './SoldOutBadge';
 import { requiresItemConfiguration } from '../../utils/publicMenuItemConfig';
-import { formatPublicMenuCategoryLabel } from '../../utils/publicMenuCategoryLabels';
 
 const currencyFormatter = new Intl.NumberFormat('es-HN', {
   style: 'currency',
@@ -65,13 +64,8 @@ const MenuProductCard = ({
     ? 'Precio pendiente'
     : currencyFormatter.format(product.precio.final);
 
-  const actionLabel = useMemo(() => {
-    if (isSoldOut) return 'Agotado';
-    return 'Ordenar';
-  }, [isSoldOut]);
-
   return (
-    <article className={`pm-menu-product-card ${isSoldOut ? 'is-soldout' : ''} ${isRecentlyAdded ? 'is-added' : ''}`}>
+    <article className={`pm-menu-product-card ${hasInCart ? 'has-items' : ''} ${isSoldOut ? 'is-soldout' : ''} ${isRecentlyAdded ? 'is-added' : ''}`}>
       <div className="pm-menu-product-card__media">
         {imageUrl && !imageFailed ? (
           <img
@@ -85,9 +79,6 @@ const MenuProductCard = ({
         ) : (
           <EmptyProductImagePlaceholder label={productName || "JONNY'S"} />
         )}
-        <span className="pm-menu-product-card__category">
-          {formatPublicMenuCategoryLabel(product?.categoria?.nombre) || 'Categoria'}
-        </span>
       </div>
 
       <div className="pm-menu-product-card__body">
@@ -97,11 +88,6 @@ const MenuProductCard = ({
         </div>
         {shouldShowDescription ? (
           <p className="pm-menu-product-card__description">{productDescription}</p>
-        ) : null}
-        {isSoldOut ? (
-          <p className="pm-menu-product-card__availability">
-            NO DISPONIBLE POR AHORA.
-          </p>
         ) : null}
       </div>
 
@@ -124,7 +110,8 @@ const MenuProductCard = ({
             onClick={() => onAdd?.(product)}
             disabled={!canAddToCart}
           >
-            {actionLabel}
+            {!isSoldOut ? <i className="bi bi-plus-lg" aria-hidden="true" /> : null}
+            {isSoldOut ? 'Agotado' : 'Ordenar'}
           </button>
         )}
       </footer>

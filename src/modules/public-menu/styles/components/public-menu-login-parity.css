@@ -580,7 +580,6 @@
 .pm-shell.pm-theme-light .pm-premium-header,
 .pm-shell.pm-theme-light .pm-premium-header__mobile-panel,
 .pm-shell.pm-theme-light .pm-product-card,
-.pm-shell.pm-theme-light .pm-order-summary-panel,
 .pm-shell.pm-theme-light .pm-cart-sheet,
 .pm-shell.pm-theme-light .pm-detail-sheet,
 .pm-shell.pm-theme-light .pm-confirm-modal,
@@ -611,7 +610,6 @@
 .pm-shell.pm-theme-light .pm-premium-header__icon-btn,
 .pm-shell.pm-theme-light .pm-premium-header__user-name,
 .pm-shell.pm-theme-light .pm-product-card__title,
-.pm-shell.pm-theme-light .pm-order-summary-panel__header strong,
 .pm-shell.pm-theme-light .pm-cart-sheet__title,
 .pm-shell.pm-theme-light .pm-detail-sheet__title,
 .pm-shell.pm-theme-light .pm-screen__title,
@@ -623,7 +621,6 @@
 .pm-shell.pm-theme-light .pm-premium-header__nav-item.is-active,
 .pm-shell.pm-theme-light .pm-product-card__price,
 .pm-shell.pm-theme-light .pm-product-card__category,
-.pm-shell.pm-theme-light .pm-order-summary-panel__header span,
 .pm-shell.pm-theme-light .pm-detail-sheet__price-value {
   color: #b55f25 !important;
 }
@@ -631,7 +628,6 @@
 .pm-shell.pm-theme-light .pm-product-card__description,
 .pm-shell.pm-theme-light .pm-screen__subtitle,
 .pm-shell.pm-theme-light .pm-detail-sheet__description,
-.pm-shell.pm-theme-light .pm-order-summary-panel__empty,
 .pm-shell.pm-theme-light .pm-cart-sheet__branch {
   color: #6f7280 !important;
 }
@@ -680,7 +676,6 @@
   line-height: 1;
 }
 
-.pm-shell.pm-theme-light .pm-order-summary-panel__footer,
 .pm-shell.pm-theme-light .pm-cart-sheet__footer,
 .pm-shell.pm-theme-light .pm-cart-sheet__header {
   border-color: rgba(112, 83, 63, 0.16) !important;
@@ -689,7 +684,6 @@
 .pm-shell.pm-theme-light .pm-product-card__cta,
 .pm-shell.pm-theme-light .pm-product-card__cta--full,
 .pm-shell.pm-theme-light .pm-cart-sheet__confirm,
-.pm-shell.pm-theme-light .pm-order-summary-panel__confirm,
 .pm-shell.pm-theme-light .pm-detail-sheet__cta,
 .pm-shell.pm-theme-light .pm-sticky-cart-bar__cta {
   background: linear-gradient(135deg, #b86429, #9f4519) !important;
