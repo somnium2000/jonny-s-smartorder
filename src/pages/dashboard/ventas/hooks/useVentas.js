@@ -638,14 +638,20 @@ export const useVentas = ({ activeTab = '', initialSucursalId = null, isSuperAdm
     if (!idSucursal) return null;
 
     const scopeKey = `${buildCajaUserScopeKey(cajaUserKey, idSucursal)}:departamento:${idTipoDepartamento || 'ALL'}`;
+    const allScopeKey = `${buildCajaUserScopeKey(cajaUserKey, idSucursal)}:departamento:ALL`;
     activeRecipeScopeRef.current = scopeKey;
     setRecipeCatalogState((current) => ({ ...current, activeKey: scopeKey }));
-    const cached = recipeCatalogCacheRef.current.get(scopeKey);
+    const exactCache = recipeCatalogCacheRef.current.get(scopeKey);
+    const allCache = recipeCatalogCacheRef.current.get(allScopeKey);
+    const cached = exactCache?.status === 'success' ? exactCache : allCache?.status === 'success' ? allCache : exactCache;
     if (!force && cached?.status === 'success' && tiposDepartamento.length > 0) {
-      setRecetas(cached.rows || []);
+      const rows = idTipoDepartamento
+        ? (cached.rows || []).filter((row) => Number(row.id_tipo_departamento) === idTipoDepartamento)
+        : cached.rows || [];
+      setRecetas(rows);
       setCatalogStatuses((current) => ({ ...current, recetas: 'success' }));
       setCatalogErrors((current) => ({ ...current, recetas: undefined }));
-      return cached.rows || [];
+      return rows;
     }
 
     const requestKey = `RECETAS:${scopeKey}`;
@@ -667,7 +673,6 @@ export const useVentas = ({ activeTab = '', initialSucursalId = null, isSuperAdm
       && recipeCatalogAbortRef.current.get(requestKey) === controller
       && !controller.signal.aborted
     );
-    setRecetas([]);
     setRecipesLoading(true);
     setCatalogStatuses((current) => ({ ...current, recetas: 'loading' }));
     setCatalogErrors((current) => ({ ...current, recetas: undefined }));
@@ -685,7 +690,7 @@ export const useVentas = ({ activeTab = '', initialSucursalId = null, isSuperAdm
       ventasService.getRecetasCatalog(
         {
           id_sucursal: idSucursal,
-          ...(idTipoDepartamento ? { id_tipo_departamento: idTipoDepartamento } : {})
+          // Una carga completa permite cambiar departamentos desde memoria.
         },
         { signal: controller.signal }
       ),
@@ -705,13 +710,16 @@ export const useVentas = ({ activeTab = '', initialSucursalId = null, isSuperAdm
         .filter((receta) => receta.estado)
         .sort(compareRecipeNamesNaturally);
       const entry = { status: 'success', rows, error: null };
+      recipeCatalogCacheRef.current.set(allScopeKey, entry);
       recipeCatalogCacheRef.current.set(scopeKey, entry);
       setRecipeCatalogState((current) => ({
         activeKey: current.activeKey,
         byScope: { ...current.byScope, [scopeKey]: entry }
       }));
       if (activeRecipeScopeRef.current === scopeKey && activeCajaSucursalRef.current === idSucursal) {
-        setRecetas(rows);
+        setRecetas(idTipoDepartamento
+          ? rows.filter((row) => Number(row.id_tipo_departamento) === idTipoDepartamento)
+          : rows);
         setCatalogStatuses((current) => ({ ...current, recetas: 'success' }));
       }
       return rows;

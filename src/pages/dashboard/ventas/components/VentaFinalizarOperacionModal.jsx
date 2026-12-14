@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import AppSelect from '../../../../components/common/AppSelect';
 import VentaPaymentMethods from './VentaPaymentMethods';
@@ -110,7 +110,11 @@ export default function VentaFinalizarOperacionModal({
   onClose,
   onCompleted,
   onCreatePedidoPendiente,
-  onStartAccount,
+  onConfirmAccount,
+  accountBusy = false,
+  accountError = '',
+  accountPending = null,
+  onRecoverAccount,
   onDeliveryCostChange,
   onClientesRefresh,
   onClienteCatalogUpsert,
@@ -126,6 +130,12 @@ export default function VentaFinalizarOperacionModal({
   const [openAccounts, setOpenAccounts] = useState([]);
   const [accountsLoading, setAccountsLoading] = useState(false);
   const [accountsError, setAccountsError] = useState('');
+  const [accountsTotal, setAccountsTotal] = useState(0);
+  const [accountSearch, setAccountSearch] = useState('');
+  const deferredAccountSearch = useDeferredValue(accountSearch);
+  const [accountChoice, setAccountChoice] = useState('new');
+  const [selectedAccount, setSelectedAccount] = useState(null);
+  const [accountReference, setAccountReference] = useState('');
   const [contact, setContact] = useState(CONTACT_INITIAL);
   const [delivery, setDelivery] = useState(DELIVERY_INITIAL);
   const [localError, setLocalError] = useState('');
@@ -156,26 +166,28 @@ export default function VentaFinalizarOperacionModal({
   const lastClientSearchRequestRef = useRef(null);
   const phoneSaveAskedRef = useRef(new Set());
   const phoneSaveBypassRef = useRef(false);
-  const isSubmitting = saving || paidSubmitting || pendingSubmitting;
+  const isSubmitting = saving || paidSubmitting || pendingSubmitting || accountBusy;
   useEffect(() => {
     if (!open || activeTab !== 'cuenta' || !composer.selectedSucursalId) return undefined;
     let active = true;
     setAccountsLoading(true);
-    cuentasAbiertasService.list({ id_sucursal: composer.selectedSucursalId, estado: 'ABIERTA', page: 1, page_size: 100 })
-      .then((response) => { if (active) { setOpenAccounts(response.items || []); setAccountsError(''); } })
-      .catch(() => { if (active) setAccountsError('No se pudieron cargar las cuentas de esta sucursal.'); })
+    cuentasAbiertasService.list({ id_sucursal: composer.selectedSucursalId, estado: 'ABIERTA', q: deferredAccountSearch, page: 1, page_size: 50 })
+      .then((response) => { if (active) { setOpenAccounts(response.items || []); setAccountsTotal(Number(response.total || 0)); setAccountsError(''); } })
+      .catch(() => { if (active) { setOpenAccounts([]); setAccountsTotal(0); setAccountsError('No se pudieron cargar las cuentas de esta sucursal.'); } })
       .finally(() => { if (active) setAccountsLoading(false); });
     return () => { active = false; };
-  }, [activeTab, composer.selectedSucursalId, open]);
+  }, [activeTab, composer.selectedSucursalId, deferredAccountSearch, open]);
   const chooseExistingAccount = async (id) => {
-    if (!onStartAccount || isSubmitting) return;
+    if (!onConfirmAccount || isSubmitting) return;
     setAccountsLoading(true);
     try {
       const account = await cuentasAbiertasService.detail(id);
       if (Number(account.id_sucursal) !== Number(composer.selectedSucursalId) || account.estado !== 'ABIERTA') {
         throw new Error('La cuenta ya no está abierta en esta sucursal.');
       }
-      onStartAccount({ operation: 'AGREGAR', id_sucursal: account.id_sucursal, account });
+      setSelectedAccount(account);
+      setAccountChoice('existing');
+      setAccountsError('');
     } catch (error) { setAccountsError(error.message || 'No se pudo abrir la cuenta.'); }
     finally { setAccountsLoading(false); }
   };
@@ -706,21 +718,46 @@ export default function VentaFinalizarOperacionModal({
 
         <div className={`ventas-modal-body ventas-finalizar-modal__body ${activeTab === 'cuenta' ? 'is-account-choice' : ''}`}>
           {activeTab === 'cuenta' ? <div className="ventas-account-choice">
-            <h3>Cuenta abierta</h3>
-            <p>Este carrito se agregará como un consumo independiente.</p>
-            <button type="button" className="btn btn-primary" disabled={isSubmitting || !composer.canContinue}
-              onClick={() => onStartAccount?.({ operation: 'ABRIR', id_sucursal: composer.selectedSucursalId })}>Abrir cuenta nueva</button>
-            <h4>Agregar a una cuenta de la sucursal</h4>
+            <div className="ventas-account-choice__modes" role="group" aria-label="Tipo de cuenta">
+              <button type="button" className={accountChoice === 'new' ? 'is-selected' : ''} aria-pressed={accountChoice === 'new'}
+                onClick={() => setAccountChoice('new')}>Nueva cuenta</button>
+              <button type="button" className={accountChoice === 'existing' ? 'is-selected' : ''} aria-pressed={accountChoice === 'existing'}
+                onClick={() => setAccountChoice('existing')}>Cuenta existente</button>
+            </div>
+            {accountChoice === 'new' ? <>
+              <label className="ventas-create-modal__field"><span>Referencia de la cuenta</span>
+                <input value={accountReference} onChange={(event) => setAccountReference(event.target.value)}
+                  maxLength={120} placeholder="Ej. Mesa 4" data-testid="ventas-cuenta-referencia" /></label>
+              <AppSelect label="Cliente" value={composer.selectedClient} options={clienteOptions}
+                onChange={handleClienteChange} searchable searchPlaceholder="Buscar cliente..."
+                className="app-select--compact app-select--warm" />
+              <p>El carrito será el primer consumo de la cuenta.</p>
+            </> : <>
+              <label className="ventas-create-modal__field"><span>Buscar cuenta de esta sucursal</span>
+                <input type="search" value={accountSearch} onChange={(event) => setAccountSearch(event.target.value)}
+                  placeholder="Mesa, referencia o cliente" /></label>
+              {selectedAccount ? <p className="ventas-account-choice__selected">Seleccionada: <strong>{selectedAccount.referencia || `Cuenta #${selectedAccount.id_cuenta_abierta}`}</strong> · Saldo {composer.formatCurrency(selectedAccount.monto_pendiente)}</p> : null}
             {accountsLoading ? <p>Cargando cuentas…</p> : null}
             {accountsError ? <p role="alert">{accountsError}</p> : null}
             <div className="ventas-account-choice__list">
               {openAccounts.map((account) => <button type="button" key={account.id_cuenta_abierta}
+                className={selectedAccount?.id_cuenta_abierta === account.id_cuenta_abierta ? 'is-selected' : ''}
+                aria-pressed={selectedAccount?.id_cuenta_abierta === account.id_cuenta_abierta}
                 disabled={accountsLoading || isSubmitting || !composer.canContinue}
                 onClick={() => void chooseExistingAccount(account.id_cuenta_abierta)}>
                 <strong>{account.referencia || `Cuenta #${account.id_cuenta_abierta}`}</strong>
                 <span>{account.nombre_cliente || 'Consumidor final'} · {composer.formatCurrency(account.monto_pendiente)}</span>
               </button>)}
-              {!accountsLoading && !openAccounts.length ? <p>No hay cuentas abiertas en esta sucursal.</p> : null}
+              {!accountsLoading && !accountsError && !openAccounts.length ? <p>No hay cuentas abiertas en esta sucursal.</p> : null}
+            </div>
+            {accountsTotal > 50 ? <small>Mostrando 50 de {accountsTotal}. Busca para encontrar otra cuenta.</small> : null}
+            </>}
+            {accountError ? <p role="alert" className="ventas-create-modal__error">{accountError}</p> : null}
+            {accountPending ? <button type="button" onClick={onRecoverAccount} disabled={accountBusy}>Recuperar operación pendiente</button> : null}
+            <div className="ventas-account-choice__balance">
+              <span>Saldo anterior <strong>{composer.formatCurrency(accountChoice === 'existing' ? selectedAccount?.monto_pendiente || 0 : 0)}</strong></span>
+              <span>Nuevo consumo <strong>{composer.formatCurrency(composer.total)}</strong></span>
+              <span>Saldo resultante <strong>{composer.formatCurrency(Number(accountChoice === 'existing' ? selectedAccount?.monto_pendiente || 0 : 0) + composer.total)}</strong></span>
             </div>
           </div> : null}
           <div className="ventas-finalizar-modal__context" aria-label="Contexto de la venta">
@@ -796,16 +833,16 @@ export default function VentaFinalizarOperacionModal({
                 )}
 
                 <div className="ventas-finalizar-modal__payment-summary">
-                  <span><i className={selectedPayment.icon} /> {paymentLabel}</span>
+                  <span>{composer.paymentMethod === 'efectivo' ? 'Cambio a entregar' : 'Referencia de pago'}</span>
                   <strong>
                     {composer.paymentMethod === 'efectivo'
-                      ? `Cambio: ${composer.formatCurrency(composer.change)}`
+                      ? composer.formatCurrency(composer.change)
                       : composer.referenciaPago.trim() ? 'Referencia registrada' : 'Referencia requerida'}
                   </strong>
                 </div>
               </div>
             </section>
-          ) : (
+          ) : activeTab === 'pendiente' ? (
             <section className="ventas-finalizar-modal__section">
               <div className="ventas-finalizar-modal__section-heading">
                 <span><i className="bi bi-clock-history" /></span>
@@ -821,7 +858,7 @@ export default function VentaFinalizarOperacionModal({
                 />
               </label>
             </section>
-          )}
+          ) : null}
 
           <section className="ventas-finalizar-modal__section">
             <div className="ventas-finalizar-modal__section-heading">
@@ -1057,7 +1094,16 @@ export default function VentaFinalizarOperacionModal({
           <button type="button" className="btn btn-outline-secondary" onClick={handleModalClose} disabled={isSubmitting}>
             {inline ? 'Volver al catálogo' : 'Cancelar'}
           </button>
-          {activeTab === 'cuenta' ? null : activeTab === 'pagar' ? (
+          {activeTab === 'cuenta' ? (
+            <button type="button" className="btn btn-primary ventas-finalizar-inline__footer-confirm"
+              data-testid="ventas-confirmar-cuenta" disabled={isSubmitting || !!accountPending || !composer.canContinue ||
+                (accountChoice === 'new' ? !accountReference.trim() : !selectedAccount)}
+              onClick={() => void onConfirmAccount?.(accountChoice === 'new'
+                ? { operation: 'ABRIR', id_sucursal: composer.selectedSucursalId }
+                : { operation: 'AGREGAR', id_sucursal: composer.selectedSucursalId, account: selectedAccount }, accountReference.trim())}>
+              {accountBusy ? 'Guardando…' : 'Confirmar consumo'}
+            </button>
+          ) : activeTab === 'pagar' ? (
             <button type="button" className="btn btn-primary ventas-finalizar-inline__footer-confirm" data-testid="ventas-confirmar-pago" onClick={handlePaidSubmit} disabled={!composer.canSubmit || isSubmitting}>
               {paidSubmitting || saving ? 'Guardando...' : 'Confirmar pago y enviar pedido'}
             </button>
@@ -1067,12 +1113,19 @@ export default function VentaFinalizarOperacionModal({
             </button>
           )}
         </footer>
-        {inline && checkoutActionHost && activeTab !== 'cuenta' ? createPortal(
+        {inline && checkoutActionHost ? createPortal(
           <button type="button" className="btn btn-primary ventas-cart-checkout-action__button"
-            onClick={activeTab === 'pagar' ? handlePaidSubmit : handlePendingSubmit}
-            disabled={activeTab === 'pagar' ? !composer.canSubmit || isSubmitting : isSubmitting || pendingContextLoading}>
-            {activeTab === 'pagar' ? (paidSubmitting || saving ? 'Guardando…' : 'Confirmar pago')
-              : (pendingSubmitting || saving ? 'Creando…' : 'Crear pedido pendiente')}
+            data-testid={activeTab === 'cuenta' ? 'ventas-confirmar-cuenta-carrito' : undefined}
+            onClick={activeTab === 'cuenta' ? () => void onConfirmAccount?.(accountChoice === 'new'
+              ? { operation: 'ABRIR', id_sucursal: composer.selectedSucursalId }
+              : { operation: 'AGREGAR', id_sucursal: composer.selectedSucursalId, account: selectedAccount }, accountReference.trim())
+              : activeTab === 'pagar' ? handlePaidSubmit : handlePendingSubmit}
+            disabled={activeTab === 'cuenta' ? isSubmitting || !!accountPending || !composer.canContinue ||
+              (accountChoice === 'new' ? !accountReference.trim() : !selectedAccount)
+              : activeTab === 'pagar' ? !composer.canSubmit || isSubmitting : isSubmitting || pendingContextLoading}>
+            {activeTab === 'cuenta' ? (accountBusy ? 'Guardando…' : 'Confirmar consumo')
+              : activeTab === 'pagar' ? (paidSubmitting || saving ? 'Guardando…' : 'Confirmar pago')
+                : (pendingSubmitting || saving ? 'Creando…' : 'Crear pedido pendiente')}
           </button>, checkoutActionHost
         ) : null}
       </section>

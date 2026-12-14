@@ -432,6 +432,15 @@
 @media (max-width: 1100px) { .dashboard-shell--caja .top-navbar__sales-brand { display: none; } }
 .ventas-caja-page.ventas-caja-shell { width: 100%; max-width: none; padding: 0; }
 .ventas-caja-page .ventas-caja-card { --ventas-caja-cart-width: clamp(340px, 36%, 520px); height: calc(100dvh - 100px); min-height: 0; gap: 8px; padding: 0 8px 8px; }
+.dashboard-shell--caja .top-navbar__caja-status { position: relative; flex: 0 0 auto; margin-right: 8px; }
+.dashboard-shell--caja .top-navbar__caja-status .ventas-caja-status-compact { width: auto; min-width: 126px; padding: 0; border: 0; background: transparent; }
+.dashboard-shell--caja .top-navbar__caja-status .ventas-caja-status-compact__toggle { display: flex; width: auto; min-height: 38px; gap: 7px; padding: 5px 10px; border: 0; border-radius: 11px; background: #eaf5e5; color: #17652b; white-space: nowrap; box-shadow: none; }
+.dashboard-shell--caja .top-navbar__caja-status .ventas-caja-status-compact__toggle::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: #168b2a; }
+.dashboard-shell--caja .top-navbar__caja-status .ventas-caja-status-compact:not(.is-active) .ventas-caja-status-compact__toggle { background: #fff2de; color: #8a4510; }
+.dashboard-shell--caja .top-navbar__caja-status .ventas-caja-status-compact:not(.is-active) .ventas-caja-status-compact__toggle::before { background: #bd6b17; }
+.dashboard-shell--caja .top-navbar__caja-status .ventas-caja-status-compact__toggle strong { font-size: .85rem; }
+.dashboard-shell--caja .top-navbar__caja-status .ventas-caja-status-compact__details { position: absolute; z-index: 1300; top: calc(100% + 10px); right: 0; width: min(480px, calc(100vw - 30px)); padding: 12px; border: 1px solid #e5d6c9; border-radius: 12px; background: #fff; box-shadow: 0 14px 32px rgba(43, 20, 10, .18); }
+.dashboard-shell--caja .top-navbar__caja-status .ventas-caja__session-metrics--compact { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .ventas-caja-status-compact__toggle { min-height: 36px; padding-top: 5px; padding-bottom: 5px; }
 .ventas-caja-page .ventas-catalog-navigation,
 .ventas-caja-page .ventas-catalog-navigation:not(.has-filters) { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'tabs' 'filters' 'search'; gap: 7px; }
@@ -484,11 +493,41 @@
 .ventas-caja-page .ventas-finalizar-inline .ventas-finalizar-modal__payment-summary { justify-content: flex-end; min-height: 28px; padding: 3px 8px; }
 .ventas-caja-page .ventas-finalizar-inline .ventas-finalizar-modal__optional { padding-top: 0; border-top: 0; }
 .ventas-caja-page .ventas-finalizar-inline .ventas-finalizar-modal__optional summary { min-height: 28px; }
+.ventas-caja-page .ventas-cart-panel .ventas-cart__item { display: block; grid-template-columns: minmax(0, 1fr); padding: 8px 10px; gap: 0; border-color: #eadbd0; }
+.ventas-caja-page .ventas-cart-panel .ventas-cart__item-body { width: 100%; gap: 3px; }
+.ventas-caja-page .ventas-cart-panel .ventas-cart__item-name { white-space: normal; line-height: 1.2; }
+.ventas-caja-page .ventas-cart-panel .ventas-cart__item-row { margin-top: 1px; }
+.ventas-caja-page .ventas-cart-panel .ventas-cart__line-actions-row { display: flex; justify-content: flex-start; flex-wrap: wrap; gap: 5px; }
+.ventas-caja-page .ventas-cart-panel .ventas-cart__action-btn,
+.ventas-caja-page .ventas-cart-panel .ventas-cart__kitchen-note-toggle { min-height: 32px; padding: 4px 7px; }
+.ventas-caja-page .ventas-cart-panel .ventas-cart__extras-summary { display: flex; flex-wrap: wrap; gap: 3px 10px; font-size: .78rem; }
+.ventas-caja-page .ventas-cart-panel .ventas-cart__kitchen-note textarea { min-height: 54px; }
+.ventas-caja-page .ventas-finalizar-inline .ventas-finalizar-inline__cash-field { grid-column: 1; }
+.ventas-caja-page .ventas-finalizar-inline .ventas-finalizar-modal__payment-summary { grid-column: 2; display: grid; align-content: center; justify-content: start; gap: 1px; min-height: 68px; padding: 6px 12px; background: #eaf6e4; color: #17672b; }
+.ventas-caja-page .ventas-finalizar-inline .ventas-finalizar-modal__payment-summary span { display: block; font-size: .78rem; font-weight: 700; }
+.ventas-caja-page .ventas-finalizar-inline .ventas-finalizar-modal__payment-summary strong { font-size: 1.3rem; }
+.ventas-caja-page .ventas-finalizar-inline .ventas-finalizar-modal__section:has(.app-select--compact) { padding-top: 5px; padding-bottom: 5px; }
+.ventas-caja-page .ventas-finalizar-inline .ventas-finalizar-modal__section:has(.app-select--compact) .ventas-finalizar-modal__section-heading { display: none; }
 .ventas-account-choice { display: grid; align-content: start; gap: 10px; overflow-y: auto; }
+.ventas-account-choice__modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ventas-account-choice__modes button { min-height: 44px; border: 1px solid #dfc7b7; border-radius: 10px; background: #fff; color: #462416; font-weight: 800; }
+.ventas-account-choice__modes button.is-selected { background: #ba4d0d; border-color: #ba4d0d; color: #fff; }
+.ventas-account-choice__selected { padding: 8px; border-radius: 8px; background: #fff2e7; color: #8c3a13; }
+.ventas-account-choice__balance { display: grid; gap: 6px; max-width: 500px; margin-top: 4px; padding: 12px 14px; border-radius: 10px; background: #fff1e6; color: #442216; }
+.ventas-account-choice__balance span { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ventas-account-choice__balance span:last-child { padding-top: 7px; border-top: 1px solid #e8c9b3; color: #af420c; font-size: 1.1rem; font-weight: 800; }
+.ventas-caja-page .ventas-cart-panel .ventas-cart-checkout-action__button:not(:disabled) { background: #c54c08; border-color: #c54c08; color: #fff; }
+.ventas-pendientes-bubble { position: fixed; z-index: 1080; right: calc(clamp(340px, 36vw, 520px) + 20px); bottom: 22px; display: grid; place-items: center; width: 56px; height: 56px; border: 0; border-radius: 50%; background: #bd4b0c; color: #fff; box-shadow: 0 8px 22px rgba(100, 39, 10, .3); }
+.ventas-pendientes-bubble i { font-size: 1.45rem; }
+.ventas-pendientes-bubble__count { position: absolute; top: -5px; right: -4px; display: grid; place-items: center; min-width: 24px; height: 24px; padding: 0 5px; border: 2px solid #fff; border-radius: 20px; background: #681c0b; color: #fff; font-size: .72rem; font-weight: 900; }
+.ventas-pendientes-bubble:hover { background: #9e3909; transform: translateY(-2px); }
+.ventas-pendientes-bubble:focus-visible { outline: 3px solid #ffb365; outline-offset: 3px; }
+@media (max-width: 767.98px) { .ventas-pendientes-bubble { right: 18px; bottom: 92px; width: 50px; height: 50px; } }
 .ventas-account-choice h3, .ventas-account-choice h4, .ventas-account-choice p { margin: 0; }
 .ventas-account-choice__list { display: grid; gap: 6px; overflow-y: auto; }
 .ventas-account-choice__list button { display: flex; justify-content: space-between; gap: 10px; text-align: left; padding: 10px; border: 1px solid #ddc9b6; border-radius: 10px; background: #fff; }
 .ventas-account-choice__list button:hover { border-color: #b65718; background: #fff5eb; }
+.ventas-account-choice__list button.is-selected { border: 2px solid #ba4d0d; background: #fff2e7; }
 .ventas-finalizar-modal__body.is-account-choice > :not(.ventas-account-choice) { display: none; }
 .ventas-account-balance { display: grid; gap: 3px; padding: 8px; border-radius: 8px; background: #fff2e8; }
 .ventas-account-balance span { display: flex; justify-content: space-between; gap: 8px; }

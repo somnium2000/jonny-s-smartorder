@@ -1243,7 +1243,6 @@ export default function VentasPage() {
       {activeTab === 'caja' ? (
         <CajaView
           accountDraft={accountDraft}
-          onStartAccount={setAccountDraft}
           onExitAccount={() => { setAccountDraft(null); goToTab('pedidos'); }}
           onAccountCompleted={(response) => { void handleAccountOrderConfirmed(response); setAccountDraft(null); setReturnAccountId(response.id_cuenta_abierta); goToTab('pedidos'); }}
           sucursales={sucursales}
