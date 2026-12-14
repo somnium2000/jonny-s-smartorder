@@ -1122,6 +1122,8 @@ export default function PedidosView({
 
   return (
     <div className="ventas-page ventas-pedidos-page">
+      <div className="ventas-pedidos-topbar">
+      <h1>Pedidos</h1>
       <div className="ventas-pedidos-section-tabs" role="tablist" aria-label="Secciones de Pedidos">
         <button type="button" role="tab" aria-selected={section === 'pedidos'}
           className={`ventas-pedidos-section-tabs__item${section === 'pedidos' ? ' is-active' : ''}`}
@@ -1129,6 +1131,7 @@ export default function PedidosView({
         <button type="button" role="tab" aria-selected={section === 'cuentas'}
           className={`ventas-pedidos-section-tabs__item${section === 'cuentas' ? ' is-active' : ''}`}
           onClick={() => setSection('cuentas')}>Cuentas abiertas</button>
+      </div>
       </div>
       {section === 'cuentas' ? <CuentasAbiertasView
         idSucursal={effectiveSucursalId}
@@ -1146,16 +1149,6 @@ export default function PedidosView({
       {section === 'pedidos' ? (
       <section className="ventas-pedidos-board">
         <header className="ventas-pedidos-header">
-          <div className="ventas-pedidos-header__title">
-            <span className="ventas-pedidos-header__icon">
-              <i className="bi bi-journal-check" />
-            </span>
-            <div>
-              <h2>Pedidos</h2>
-              <p>Validacion de pago, cocina y entrega</p>
-            </div>
-          </div>
-
           <div className="ventas-pedidos-header__actions">
             <label className="ventas-pedidos-search">
               <i className="bi bi-search" aria-hidden="true" />

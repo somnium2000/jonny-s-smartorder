@@ -658,6 +658,16 @@ test.describe('Caja: checkout integrado responsive', () => {
     expect(checkoutGeometry.modalityBottom).toBeLessThanOrEqual(checkoutGeometry.formBottom);
     expect(checkoutGeometry.documentWidth).toBeLessThanOrEqual(1366 + GEOMETRY_TOLERANCE_PX);
     expect(checkoutGeometry.documentHeight).toBeLessThanOrEqual(768 + GEOMETRY_TOLERANCE_PX);
+    await page.setViewportSize({ width: 1366, height: 620 });
+    await page.screenshot({ path: testInfo.outputPath('checkout-1366-viewport-620.png') });
+    const compactGeometry = await page.evaluate(() => ({
+      modalityBottom: document.querySelector('.ventas-finalizar-inline [aria-label="Modalidad"]').getBoundingClientRect().bottom,
+      footerTop: document.querySelector('.ventas-finalizar-inline .ventas-modal-footer').getBoundingClientRect().top,
+      documentHeight: document.documentElement.scrollHeight
+    }));
+    expect(compactGeometry.modalityBottom).toBeLessThanOrEqual(compactGeometry.footerTop);
+    expect(compactGeometry.documentHeight).toBeLessThanOrEqual(620 + GEOMETRY_TOLERANCE_PX);
+    await page.setViewportSize({ width: 1366, height: 768 });
     await checkout.getByRole('button', { name: 'Monto exacto' }).click();
     const amount = checkout.getByTestId('ventas-pago-monto-recibido');
     const exact = Number(await amount.inputValue());
@@ -675,14 +685,14 @@ test.describe('Caja: checkout integrado responsive', () => {
     await expect(checkout.getByTestId('ventas-confirmar-pago')).toBeEnabled();
     await checkout.getByRole('group', { name: 'Método de pago' }).getByRole('button', { name: 'Transferencia' }).click();
     await expect(checkout.getByRole('textbox', { name: 'Referencia' })).toHaveValue('POS-123');
-    await checkout.getByRole('checkbox', { name: 'Cuenta dividida' }).check();
+    await checkout.getByRole('checkbox', { name: 'Dividir artículos' }).check();
     const divisionSelectors = checkout.locator('.ventas-finalizar-modal__split-body select');
     await expect(divisionSelectors).toHaveCount(10);
     await expect(checkout.getByTestId('ventas-confirmar-pago')).toBeDisabled();
     for (let index = 0; index < 10; index += 1) await divisionSelectors.nth(index).selectOption(index === 0 ? '2' : '1');
     await expect(checkout.getByTestId('ventas-confirmar-pago')).toBeEnabled();
     await page.screenshot({ path: testInfo.outputPath('checkout-dividido-1366.png') });
-    await checkout.getByRole('checkbox', { name: 'Cuenta dividida' }).uncheck();
+    await checkout.getByRole('checkbox', { name: 'Dividir artículos' }).uncheck();
     await checkout.getByTestId('ventas-finalizar-tab-pendiente').click();
     await checkout.getByRole('group', { name: 'Modalidad' }).getByRole('button', { name: 'DELIVERY' }).click();
     await expect(checkout.getByText('Direccion de entrega (opcional)')).toBeVisible();
@@ -958,6 +968,11 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
     await expect(page.locator('.dashboard-shell')).toHaveClass(/dashboard-shell--caja/);
     await expect.poll(() => page.locator('.main-content').evaluate((element) =>
       Math.round(element.getBoundingClientRect().left))).toBe(0);
+    await expect(page.locator('.ventas-pedidos-topbar h1')).toHaveText('Pedidos');
+    await expect(page.getByRole('button', { name: 'Abrir cuenta' })).toBeVisible();
+    const filterRows = await page.locator('.cuentas-abiertas__filters input, .cuentas-abiertas__filters select')
+      .evaluateAll((elements) => elements.map((element) => Math.round(element.getBoundingClientRect().top)));
+    expect(Math.abs(filterRows[0] - filterRows[1])).toBeLessThanOrEqual(4);
     await page.screenshot({ path: testInfo.outputPath('cuentas-1366.png') });
     const detailPanel = page.getByRole('region', { name: 'Mesa 4' });
     await expect(detailPanel.getByText('Alitas BBQ con papas extra y nombre histórico largo')).toHaveCount(3);
@@ -1027,7 +1042,7 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
     const mobileAccount = page.getByRole('dialog', { name: 'Mesa 4' });
     await expect(mobileAccount).toBeVisible();
     await mobileAccount.getByRole('button', { name: 'Cobrar' }).click();
-    await mobileAccount.getByRole('checkbox', { name: 'Cuenta dividida' }).check();
+    await mobileAccount.getByRole('checkbox', { name: 'Dividir pago por importes' }).check();
     const splitRows = mobileAccount.locator('.cuentas-abiertas__split-payment');
     await expect(splitRows).toHaveCount(2);
     await splitRows.nth(0).getByRole('spinbutton', { name: 'Monto' }).fill('200');

@@ -91,7 +91,7 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
   }, [deferredSearch, estado, idSucursal, page]);
 
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => { detailRequestRef.current += 1; setPage(1); setSelectedId(null); setDetail(null); setPrecuenta(null); }, [idSucursal, idUsuario]);
+  useEffect(() => { detailRequestRef.current += 1; setPage(1); setSelectedId(Number(initialAccountId) || null); setDetail(null); setPrecuenta(null); }, [idSucursal, idUsuario, initialAccountId]);
   useEffect(() => { setPage(1); }, [deferredSearch, estado]);
   useEffect(() => {
     if (!idSucursal) return;
@@ -218,7 +218,6 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
   return (
     <section className="cuentas-abiertas" aria-label="Cuentas abiertas">
       <div className="cuentas-abiertas__toolbar">
-        <div><h2>Cuentas abiertas</h2></div>
         {scopeControl}
         <button type="button" className="btn btn-primary" disabled={!idSucursal || !sessionId || !!pending || sessionLoading}
           onClick={() => onStartAccount({ operation: 'ABRIR', id_sucursal: idSucursal })}>Abrir cuenta</button>
@@ -235,12 +234,13 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
       <div className="cuentas-abiertas__master">
       <div className="cuentas-abiertas__filters">
         <label><span className="visually-hidden">Buscar cuenta, referencia o cliente</span><input type="search" placeholder="Buscar mesa, nombre o cuenta" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
-        <label>Estado<select value={estado} onChange={(event) => setEstado(event.target.value)}>
+        <label><span className="visually-hidden">Estado de cuenta</span><select aria-label="Estado de cuenta" value={estado} onChange={(event) => setEstado(event.target.value)}>
           <option value="ABIERTA">Abiertas</option><option value="CERRADA">Cerradas</option><option value="TODAS">Todas</option>
         </select></label>
-        <button type="button" onClick={refresh} disabled={loading}>Actualizar</button>
+        <button type="button" onClick={refresh} disabled={loading} aria-label="Actualizar cuentas" title="Actualizar cuentas"><i className="bi bi-arrow-clockwise" aria-hidden="true" /></button>
       </div>
       <div className="cuentas-abiertas__list" aria-busy={loading}>
+        {loading ? <span className="cuentas-abiertas__loading" role="status">Actualizando cuentas…</span> : null}
         {listing.items?.map((account) => <article className={`cuentas-abiertas__card ${Number(selectedId) === Number(account.id_cuenta_abierta) ? 'is-selected' : ''}`}
           key={account.id_cuenta_abierta} role="button" tabIndex={0} aria-pressed={Number(selectedId) === Number(account.id_cuenta_abierta)}
           onClick={(event) => void openDetail(account.id_cuenta_abierta, event.currentTarget)}
@@ -250,7 +250,7 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
           <div className="cuentas-abiertas__card-foot"><span>{account.pedidos_count} consumos</span><strong>{formatCurrency(account.monto_pendiente)}</strong>
             <span aria-hidden="true">Ver cuenta <i className="bi bi-chevron-right" /></span></div>
         </article>)}
-        {!loading && !listing.items?.length ? <p className="cuentas-abiertas__empty">No hay cuentas para esta búsqueda.</p> : null}
+        {!loading && !error && !listing.items?.length ? <p className="cuentas-abiertas__empty">No hay cuentas para esta búsqueda.</p> : null}
       </div>
       <div className="cuentas-abiertas__pagination"><span>{listing.total || 0} cuentas</span>
         <button type="button" disabled={page <= 1 || loading} onClick={() => setPage(page - 1)}>Anterior</button>
@@ -285,9 +285,9 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
               <strong>Total {formatCurrency(precuenta.total)}</strong>
             </section> : null}
             {checkout ? <section className="cuentas-abiertas__checkout">
-              <h3>Cobrar saldo consolidado</h3><p>Se emitirá una factura por {formatCurrency(detail.monto_pendiente)}.</p>
+              <h3>Cobrar saldo consolidado</h3><p>Se emitirá una factura por {formatCurrency(detail.monto_pendiente)} al liquidar el total.</p>
               <label className="cuentas-abiertas__split-toggle"><input type="checkbox" checked={splitEnabled}
-                onChange={(event) => setSplitEnabled(event.target.checked)} /> Cuenta dividida</label>
+                onChange={(event) => setSplitEnabled(event.target.checked)} /> Dividir pago por importes</label>
               {splitEnabled ? <div className="cuentas-abiertas__split-payments">
                 {splitPayments.map((payment, index) => {
                   const method = methods.find((entry) => String(entry.id_metodo_pago) === payment.methodId);

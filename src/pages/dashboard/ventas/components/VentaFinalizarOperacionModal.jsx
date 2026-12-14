@@ -801,25 +801,24 @@ export default function VentaFinalizarOperacionModal({
               </div>
               <div className="ventas-finalizar-modal__grid">
                 <div className="ventas-finalizar-modal__field-wide">
-                  <span className="ventas-finalizar-modal__field-label">Método de pago</span>
+                  <div className="ventas-finalizar-modal__payment-label-row">
+                    <span className="ventas-finalizar-modal__field-label">Método de pago</span>
+                    <label className="ventas-finalizar-modal__split-toggle"><input type="checkbox" checked={splitEnabled}
+                      onChange={(event) => setSplitEnabled(event.target.checked)} /> Dividir artículos</label>
+                  </div>
                   <VentaPaymentMethods className="ventas-finalizar-modal__choice-row"
                     options={paymentOptions} value={composer.paymentMethod} onChange={composer.setPaymentMethod} />
                 </div>
 
-                {composer.canApplyDiscount ? (
-                  <AppSelect
-                    label="Descuento"
-                    value={composer.selectedDiscountId}
-                    options={discountOptions}
-                    onChange={composer.setSelectedDiscountId}
-                    className="app-select--compact app-select--warm"
-                  />
-                ) : null}
-
                 {composer.paymentMethod === 'efectivo' ? (
                   <div className="ventas-finalizar-inline__cash-field">
-                    <label className="ventas-create-modal__field">
+                    {inline ? <div className="ventas-finalizar-inline__cash-label-row">
                       <span>Monto recibido</span>
+                      <button type="button" className="ventas-finalizar-inline__exact"
+                        onClick={() => composer.setCashReceived(composer.total.toFixed(2))}>Monto exacto</button>
+                    </div> : null}
+                    <label className="ventas-create-modal__field">
+                      <span className={inline ? 'visually-hidden' : ''}>Monto recibido</span>
                       <div className="ventas-finalizar-modal__money-field">
                         <input
                           type="text"
@@ -832,15 +831,6 @@ export default function VentaFinalizarOperacionModal({
                         />
                       </div>
                     </label>
-                    {inline ? (
-                      <button
-                        type="button"
-                        className="ventas-finalizar-inline__exact"
-                        onClick={() => composer.setCashReceived(composer.total.toFixed(2))}
-                      >
-                        Monto exacto
-                      </button>
-                    ) : null}
                   </div>
                 ) : (
                   <label className="ventas-create-modal__field">
@@ -863,9 +853,8 @@ export default function VentaFinalizarOperacionModal({
                   </strong>
                 </div>
               </div>
-              <div className="ventas-finalizar-modal__split">
-                <label><input type="checkbox" checked={splitEnabled} onChange={(event) => setSplitEnabled(event.target.checked)} /> Cuenta dividida</label>
-                {splitEnabled ? <div className="ventas-finalizar-modal__split-body">
+              {splitEnabled ? <div className="ventas-finalizar-modal__split">
+                <div className="ventas-finalizar-modal__split-body">
                   <p>Asigna cada línea del carrito a una persona. La venta se cobrará con el método elegido arriba.</p>
                   {(composer.cart || []).map((line) => <label key={line.cartKey}>
                     <span>{line.cantidad} × {line.nombre_item}</span>
@@ -875,8 +864,8 @@ export default function VentaFinalizarOperacionModal({
                     </select>
                   </label>)}
                   <button type="button" disabled={splitPeople >= 12} onClick={() => setSplitPeople((current) => current + 1)}>Agregar persona</button>
-                </div> : null}
-              </div>
+                </div>
+              </div> : null}
             </section>
           ) : activeTab === 'pendiente' ? (
             <section className="ventas-finalizar-modal__section">
@@ -994,6 +983,14 @@ export default function VentaFinalizarOperacionModal({
                     onClick={() => setContactField('modalidad', option.value)}>{option.label.replaceAll('_', ' ')}</button>)}
                 </div>
               </div>
+
+              {activeTab === 'pagar' && composer.canApplyDiscount ? (
+                <details className="ventas-finalizar-modal__optional ventas-finalizar-modal__field-wide">
+                  <summary><i className="bi bi-tag" aria-hidden="true" /> Descuento: {discountOptions.find((option) => option.value === String(composer.selectedDiscountId || ''))?.label || 'Sin descuento'}</summary>
+                  <AppSelect label="Descuento" value={composer.selectedDiscountId} options={discountOptions}
+                    onChange={composer.setSelectedDiscountId} className="app-select--compact app-select--warm" />
+                </details>
+              ) : null}
 
               <details
                 className="ventas-finalizar-modal__optional ventas-finalizar-modal__field-wide"

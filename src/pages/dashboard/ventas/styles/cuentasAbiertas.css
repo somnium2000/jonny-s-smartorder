@@ -1,4 +1,11 @@
 .ventas-pedidos-section-tabs { display: flex; gap: .5rem; padding: .65rem 1.25rem 0; }
+.ventas-pedidos-topbar { display: flex; align-items: center; gap: 1rem; min-height: 48px; }
+.ventas-pedidos-topbar h1 { margin: 0; color: #28130e; font-size: 1.45rem; font-weight: 800; white-space: nowrap; }
+.ventas-pedidos-topbar .ventas-pedidos-section-tabs { padding: 0; }
+.ventas-pedidos-page:has(.cuentas-abiertas) { position: relative; }
+.ventas-pedidos-page:has(.cuentas-abiertas) .cuentas-abiertas__toolbar { justify-content: flex-end; margin-bottom: 4px; }
+@media (min-width: 1100px) { .ventas-pedidos-page:has(.cuentas-abiertas) .cuentas-abiertas__toolbar { position: absolute; top: 2px; right: 10px; z-index: 2; margin: 0; } }
+@media (max-width: 767.98px) { .ventas-pedidos-topbar { flex-wrap: wrap; gap: .25rem; } .ventas-pedidos-topbar h1 { width: 100%; } }
 .ventas-pedidos-section-tabs__item { min-height: 42px; border: 1px solid #d6c9b8; border-radius: 8px 8px 0 0; background: #f7f2eb; color: #5a3513; padding: .5rem 1.1rem; font-weight: 700; }
 .ventas-pedidos-section-tabs__item.is-active { background: #fff; color: #2f241a; border-bottom-color: #fff; }
 .ventas-pedidos-section-tabs__item:focus-visible { outline: 3px solid #b56b26; outline-offset: 2px; }
@@ -13,6 +20,8 @@
 .cuentas-abiertas__workspace { display: grid; grid-template-columns: minmax(290px, .82fr) minmax(0, 1.18fr); gap: 1rem; margin-top: 1rem; min-height: min(560px, calc(100dvh - 280px)); }
 .cuentas-abiertas__master, .cuentas-abiertas__detail-slot { min-width: 0; min-height: 0; }
 .cuentas-abiertas__master { display: flex; flex-direction: column; border: 1px solid #e5ded3; border-radius: 12px; background: #faf8f5; padding: .85rem; }
+.cuentas-abiertas__list { position: relative; }
+.cuentas-abiertas__loading { position: absolute; top: 4px; right: 4px; z-index: 2; padding: 3px 7px; border: 1px solid #ead5c3; border-radius: 6px; background: #fffaf6; color: #914414; font-size: .75rem; font-weight: 700; }
 .cuentas-abiertas__detail-slot { display: flex; }
 .cuentas-abiertas__empty-detail { display: grid; align-content: center; justify-items: center; width: 100%; border: 1px dashed #d5c8b8; border-radius: 12px; background: #fff; color: #71695d; text-align: center; }
 .cuentas-abiertas__empty-detail strong { color: #51391e; }
@@ -133,7 +142,10 @@
   .cuentas-abiertas__workspace { flex: 1; grid-template-columns: minmax(280px, 36%) minmax(0, 1fr); gap: 10px; min-height: 0; margin-top: 6px; }
   .cuentas-abiertas__master { padding: 10px; }
   .cuentas-abiertas__filters { gap: 6px; margin-bottom: 8px; }
-  .cuentas-abiertas__filters label:first-child { flex-basis: 100%; }
+  .cuentas-abiertas__filters { flex-wrap: nowrap; }
+  .cuentas-abiertas__filters label:first-child { flex: 1 1 auto; min-width: 0; }
+  .cuentas-abiertas__filters label:nth-child(2) { flex: 0 0 104px; }
+  .cuentas-abiertas__filters button { flex: 0 0 42px; width: 42px; height: 42px; padding: 0; }
   .cuentas-abiertas__list { flex: 1; min-height: 0; max-height: none; }
   .cuentas-abiertas__card { padding: 12px; cursor: pointer; }
   .cuentas-abiertas__card p { margin: 4px 0 8px; }
@@ -149,4 +161,8 @@
   .cuentas-abiertas__detail footer { flex-wrap: nowrap; justify-content: space-between; padding: 9px 12px; }
   .cuentas-abiertas__detail footer button { flex: 1; min-height: 44px; font-weight: 700; }
   .cuentas-abiertas__detail footer button:last-child { background: #bf4e0d; color: #fff; border-color: #bf4e0d; }
+}
+@media (min-width: 768px) and (max-width: 1099.98px) {
+  .cuentas-abiertas__filters { flex-wrap: wrap; }
+  .cuentas-abiertas__filters label:first-child { flex-basis: 100%; }
 }
