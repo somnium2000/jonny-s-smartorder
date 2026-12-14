@@ -736,11 +736,11 @@ test('Carrito público en navegador con StrictMode y API simulada', { timeout: 2
     await addConfigured(page);
     cart = await openCart(page);
     await cart.getByRole('button', { name: 'Confirmar pedido' }).click();
-    const delivery = page.getByRole('dialog', { name: /completa tu pedido para delivery/i });
-    await delivery.getByLabel('Direccion de entrega').fill(ADDRESS);
+    const delivery = page.getByRole('dialog', { name: 'Completa tu pedido' });
+    await delivery.getByLabel('Dirección de entrega').fill(ADDRESS);
     await delivery.getByLabel('Referencia de entrega').fill(REFERENCE);
     await delivery.getByLabel('Referencia o comprobante de transferencia').fill(PROOF);
-    await delivery.getByRole('button', { name: 'Continuar', exact: true }).click();
+    await delivery.getByRole('button', { name: 'Revisar y continuar' }).click();
 
     await expect(page.getByRole('heading', { name: 'Tu orden fue enviada correctamente' })).toBeVisible();
     assert.equal(api.creates.length, 1);
@@ -757,6 +757,35 @@ test('Carrito público en navegador con StrictMode y API simulada', { timeout: 2
     assert.deepEqual(payload.items[1].extras, [{ id_extra: 'bacon' }]);
     assert.deepEqual(payload.items[1].salsas_por_unidad.map(({ id_salsa, cantidad }) => [id_salsa, cantidad]), [[4, 1]]);
     assert.equal(payload.items[1].nota, NOTE);
+  });
+
+  await t.test('checkout cambia de delivery a retiro y descarta los datos que no aplican al envío', async (sub) => {
+    const { page, api } = await open(sub);
+    await setupPage(page, origin, { type: /Delivery/ });
+    await addSimple(page);
+    const cart = await openCart(page);
+    await cart.getByRole('button', { name: 'Confirmar pedido' }).click();
+    const checkout = page.getByRole('dialog', { name: 'Completa tu pedido' });
+    await checkout.getByLabel('Dirección de entrega').fill(ADDRESS);
+    await checkout.getByLabel('Referencia de entrega').fill(REFERENCE);
+    await checkout.getByLabel(/comprobante/i).fill(PROOF);
+    api.catalogResponses.set(1, ({ ok, data }) => ok(data.tipo_pedido === 'pickup' ? {
+      ...data,
+      items: data.items.map((entry) => entry.nombre === SIMPLE ? { ...entry, precio: { final: 60 } } : entry)
+    } : data));
+    await checkout.getByRole('button', { name: 'Retiro', exact: true }).click();
+    await expect(checkout.getByLabel('Dirección de entrega')).toHaveCount(0);
+    await expect(checkout.getByLabel(/comprobante/i)).toHaveCount(0);
+    await expect(checkout.getByText('Actualizamos los precios de tu carrito.')).toBeVisible();
+    await expect(checkout.locator('.pm-checkout__total')).toContainText('60.00');
+    assert.equal(api.creates.length, 0);
+    await checkout.getByRole('button', { name: 'Revisar y continuar' }).click();
+    await expect(page.getByRole('heading', { name: 'Tu orden fue enviada correctamente' })).toBeVisible();
+    assert.equal(api.creates.length, 1);
+    assert.equal(api.creates[0].tipo_pedido, 'pickup');
+    assert.equal(api.creates[0].total, 60);
+    assert.deepEqual(api.creates[0].entrega, { direccion: '', referencia: '' });
+    assert.deepEqual(api.creates[0].pago, { metodo: 'caja', comprobante_transferencia: '' });
   });
 
   await t.test('cambio de sucursal descarta el carrito anterior y guarda solo la nueva sede', async (sub) => {
@@ -846,11 +875,11 @@ test('Carrito público en navegador con StrictMode y API simulada', { timeout: 2
 
     const cart = await openCart(page);
     await cart.getByRole('button', { name: 'Confirmar pedido' }).click();
-    const contact = page.locator('.pm-order-context-modal');
-    await contact.getByLabel('Direccion de entrega').fill(ADDRESS);
+    const contact = page.getByRole('dialog', { name: 'Completa tu pedido' });
+    await contact.getByLabel('Dirección de entrega').fill(ADDRESS);
     await contact.getByLabel('Referencia de entrega').fill(REFERENCE);
     await contact.getByLabel(/comprobante/i).fill(PROOF);
-    await contact.getByRole('button', { name: 'Continuar' }).click();
+    await contact.getByRole('button', { name: 'Revisar y continuar' }).click();
     await expect.poll(() => api.creates.length).toBe(1);
     await expect.poll(() => api.recoveries.length).toBe(1);
     await expect(page.getByText(/todavía no se confirma el registro/i)).toBeVisible();

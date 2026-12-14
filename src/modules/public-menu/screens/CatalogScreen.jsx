@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import CartSheet from '../components/catalog/CartSheet';
+import CheckoutDialog from '../components/catalog/CheckoutDialog';
 import EntrySetupDialog from '../components/catalog/EntrySetupDialog';
 import AuthRequiredModal from '../components/feedback/AuthRequiredModal';
 import ConfirmModal from '../components/feedback/ConfirmModal';
@@ -400,13 +401,6 @@ const formatWhatsAppNumber = (value) => {
   return clean || '';
 };
 
-const getOrderTypeIconById = (orderTypeId) => {
-  if (orderTypeId === PUBLIC_MENU_ORDER_TYPES.DELIVERY) return 'bi-truck';
-  if (orderTypeId === PUBLIC_MENU_ORDER_TYPES.PICKUP) return 'bi-bag-check-fill';
-  if (orderTypeId === PUBLIC_MENU_ORDER_TYPES.DINE_IN) return 'bi-shop';
-  return 'bi-receipt-cutoff';
-};
-
 // Paso 3: catalogo real basado en menu_vigente + detalle_menu.
 const CatalogScreen = () => {
   const navigate = useNavigate();
@@ -469,6 +463,8 @@ const CatalogScreen = () => {
   const [entrySetupBranchId, setEntrySetupBranchId] = useState('');
   const [entrySetupOrderType, setEntrySetupOrderType] = useState('');
   const [orderContactContextOpen, setOrderContactContextOpen] = useState(false);
+  const [checkoutNotice, setCheckoutNotice] = useState('');
+  const checkoutModeChangeRef = useRef(null);
   const [orderContactContextResumeConfig, setOrderContactContextResumeConfig] = useState({
     keepCartSheetVisible: false
   });
@@ -564,10 +560,12 @@ const CatalogScreen = () => {
       actions.updateCart(expected.cartRevision, (items) => items === expected.cartItems ? result.items : items);
     }
     if (result.messages.length) {
-      actions.pushToast({ type: 'info', durationMs: 7000, message: result.messages.join(' ') });
+      const message = result.messages.join(' ');
+      if (orderContactContextOpen) setCheckoutNotice(message);
+      actions.pushToast({ type: 'info', durationMs: 7000, message });
     }
     return result;
-  }, [actions, isCurrentCatalog]);
+  }, [actions, isCurrentCatalog, orderContactContextOpen]);
 
   useEffect(() => {
     if (confirmingOrder) return;
@@ -684,20 +682,6 @@ const CatalogScreen = () => {
   const hasKnownCustomerName = Boolean(authenticatedCustomerContact.nombre);
   const hasKnownCustomerEmail = isValidContactEmail(authenticatedCustomerContact.correo);
   const hasKnownCustomerPhone = normalizeContactPhone(authenticatedCustomerContact.telefono).length === 8;
-  const isOnlyMissingCustomerPhone =
-    hasKnownCustomerName && hasKnownCustomerEmail && !hasKnownCustomerPhone;
-  const orderContactModalTitle = isOnlyMissingCustomerPhone
-    ? 'Completa tu telefono de contacto'
-    : orderType === 'delivery'
-      ? 'COMPLETA TU PEDIDO PARA DELIVERY'
-      : orderType === 'pickup'
-        ? 'COMPLETA TU PEDIDO PARA RETIRO EN LOCAL'
-        : 'COMPLETA TU PEDIDO PARA COMER EN LOCAL';
-  const orderContactModalMessage = isOnlyMissingCustomerPhone
-    ? 'Ya tenemos tu nombre y correo. Solo necesitamos tu telefono para confirmar el pedido.'
-    : orderType === 'delivery'
-      ? 'Necesitamos estos datos para confirmar tu pedido a domicilio sin errores.'
-      : 'Necesitamos tus datos de contacto para confirmar tu pedido sin errores.';
   const liveBranchId = Number(liveSelectedBranch?.id || 0);
   const liveBranchKey = liveBranchId > 0 ? String(liveBranchId) : '';
   const topNavCategories = useMemo(
@@ -1042,6 +1026,10 @@ const CatalogScreen = () => {
   };
 
   useEffect(() => {
+    if (checkoutModeChangeRef.current && checkoutModeChangeRef.current === orderType) {
+      checkoutModeChangeRef.current = null;
+      return;
+    }
     setOrderContactContextErrors({});
     setOrderContactContextOpen(false);
   }, [orderType]);
@@ -1133,6 +1121,7 @@ const CatalogScreen = () => {
       setOrderContactContextDraft(effectiveContactDraft);
       setOrderContactContextErrors(visibleErrors);
       setOrderContactContextResumeConfig({ keepCartSheetVisible });
+      setCheckoutNotice('');
       setOrderContactContextOpen(true);
       return;
     }
@@ -1352,7 +1341,7 @@ const CatalogScreen = () => {
     setSelectedCategory('all');
   };
 
-  if (error && !pending && !orderTrackingUnavailable && !orderSuccess.open) {
+  if (error && !pending && !orderTrackingUnavailable && !orderSuccess.open && !orderContactContextOpen) {
     return (
       <StateBlock
         variant="error"
@@ -1364,7 +1353,8 @@ const CatalogScreen = () => {
     );
   }
 
-  if (!loading && branchId && !products.length && !pending && !orderTrackingUnavailable && !orderSuccess.open) {
+  if (!loading && branchId && !products.length && !pending && !orderTrackingUnavailable && !orderSuccess.open &&
+      !orderContactContextOpen) {
     return (
       <StateBlock
         variant="empty"
@@ -1570,153 +1560,37 @@ const CatalogScreen = () => {
       />
 
       {orderContactContextOpen ? (
-        <div className="pm-confirm-modal__backdrop pm-order-context-modal__backdrop" role="presentation">
-          <div
-            className="pm-confirm-modal pm-order-context-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="pm-order-context-title"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="pm-confirm-modal__icon" aria-hidden="true">
-              <i className={`bi ${getOrderTypeIconById(orderType)}`} />
-            </div>
-            <h2 id="pm-order-context-title" className="pm-confirm-modal__title">
-              {orderContactModalTitle}
-            </h2>
-            <p className="pm-confirm-modal__message">
-              {orderContactModalMessage}
-            </p>
-
-            <div className="pm-order-type-table pm-order-context-modal__fields">
-              {!hasKnownCustomerName ? (
-                <label className="pm-order-context-modal__field">
-                  <span className="pm-order-context-modal__label">Nombre completo</span>
-                  <input
-                    type="text"
-                    className="form-control"
-                    placeholder="Ejemplo: Juan Perez"
-                    value={orderContactContextDraft.contactName}
-                    onChange={(event) =>
-                      handleOrderContactContextChange('contactName', event.target.value)
-                    }
-                  />
-                  {orderContactContextErrors.contactName ? (
-                    <small className="text-danger">{orderContactContextErrors.contactName}</small>
-                  ) : null}
-                </label>
-              ) : null}
-
-              {!hasKnownCustomerPhone ? (
-                <label className="pm-order-context-modal__field">
-                  <span className="pm-order-context-modal__label">Telefono de contacto</span>
-                  <input
-                    type="tel"
-                    className="form-control"
-                    inputMode="numeric"
-                    pattern="[0-9-]*"
-                    maxLength={9}
-                    placeholder="Ejemplo: 8916-1389"
-                    value={formatContactPhoneForInput(orderContactContextDraft.contactPhone)}
-                    onChange={(event) =>
-                      handleOrderContactContextChange('contactPhone', event.target.value)
-                    }
-                  />
-                  {orderContactContextErrors.contactPhone ? (
-                    <small className="text-danger">{orderContactContextErrors.contactPhone}</small>
-                  ) : null}
-                </label>
-              ) : null}
-
-              {!hasKnownCustomerEmail ? (
-                <label className="pm-order-context-modal__field">
-                  <span className="pm-order-context-modal__label">Correo electronico</span>
-                  <input
-                    type="email"
-                    className="form-control"
-                    placeholder="Ejemplo: cliente@correo.com"
-                    value={orderContactContextDraft.contactEmail}
-                    onChange={(event) =>
-                      handleOrderContactContextChange('contactEmail', event.target.value)
-                    }
-                  />
-                  {orderContactContextErrors.contactEmail ? (
-                    <small className="text-danger">{orderContactContextErrors.contactEmail}</small>
-                  ) : null}
-                </label>
-              ) : null}
-
-              {orderType === 'delivery' ? (
-                <>
-                  <label className="pm-order-context-modal__field">
-                    <span className="pm-order-context-modal__label">Direccion de entrega</span>
-                    <input
-                      type="text"
-                      className="form-control"
-                      placeholder="Colonia, calle, casa o punto de entrega"
-                      value={orderContactContextDraft.deliveryAddress}
-                      onChange={(event) =>
-                        handleOrderContactContextChange('deliveryAddress', event.target.value)
-                      }
-                    />
-                    {orderContactContextErrors.deliveryAddress ? (
-                      <small className="text-danger">{orderContactContextErrors.deliveryAddress}</small>
-                    ) : null}
-                  </label>
-
-                  <label className="pm-order-context-modal__field">
-                    <span className="pm-order-context-modal__label">Referencia de entrega</span>
-                    <input
-                      type="text"
-                      className="form-control"
-                      placeholder="Ejemplo: porton negro, frente al parque"
-                      value={orderContactContextDraft.deliveryReference}
-                      onChange={(event) =>
-                        handleOrderContactContextChange('deliveryReference', event.target.value)
-                      }
-                    />
-                    {orderContactContextErrors.deliveryReference ? (
-                      <small className="text-danger">{orderContactContextErrors.deliveryReference}</small>
-                    ) : null}
-                  </label>
-
-                  <label className="pm-order-context-modal__field">
-                    <span className="pm-order-context-modal__label">
-                      Referencia o comprobante de transferencia
-                    </span>
-                    <input
-                      type="text"
-                      className="form-control"
-                      placeholder="Ejemplo: captura 4582 o transferencia 001245"
-                      value={orderContactContextDraft.transferProof}
-                      onChange={(event) =>
-                        handleOrderContactContextChange('transferProof', event.target.value)
-                      }
-                    />
-                    {orderContactContextErrors.transferProof ? (
-                      <small className="text-danger">{orderContactContextErrors.transferProof}</small>
-                    ) : null}
-                  </label>
-
-                  <small className="pm-order-context-modal__hint">{transferInfoMessage}</small>
-                </>
-              ) : null}
-            </div>
-
-            <div className="pm-confirm-modal__actions pm-order-context-modal__actions">
-              <button
-                type="button"
-                className="btn btn-outline-secondary"
-                onClick={closeOrderContactContextModal}
-              >
-                Seguir viendo menu
-              </button>
-              <button type="button" className="btn btn-dark" onClick={handleOrderContactContextConfirm}>
-                Continuar
-              </button>
-            </div>
-          </div>
-        </div>
+        <CheckoutDialog
+          branchName={state.selectedBranch?.displayName || state.selectedBranch?.name || 'Sucursal'}
+          orderType={orderType}
+          orderTypeLabel={orderTypeLabel}
+          pickupPaymentMethod={state.pickupPaymentMethod}
+          knownContact={{
+            name: hasKnownCustomerName,
+            phone: hasKnownCustomerPhone,
+            email: hasKnownCustomerEmail
+          }}
+          phoneDisplay={formatContactPhoneForInput(orderContactContextDraft.contactPhone)}
+          draft={orderContactContextDraft}
+          errors={orderContactContextErrors}
+          transferInfoMessage={transferInfoMessage}
+          total={total}
+          notice={checkoutNotice}
+          disabledReason={orderDisabledReason || (cartItems.length === 0 ? 'Tu carrito está vacío' : '')}
+          onModeChange={(mode) => {
+            if (mode === orderType) return;
+            checkoutModeChangeRef.current = mode;
+            handleChangeOrderType(mode);
+            setOrderContactContextErrors({});
+            setCheckoutNotice('');
+          }}
+          onChange={handleOrderContactContextChange}
+          onBack={() => {
+            closeOrderContactContextModal();
+            setCartOpen(true);
+          }}
+          onContinue={handleOrderContactContextConfirm}
+        />
       ) : null}
 
       {entrySetupOpen ? (

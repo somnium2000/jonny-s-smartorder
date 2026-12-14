@@ -247,6 +247,127 @@ test('Navegación pública y carrusel', { timeout: 240_000 }, async (t) => {
     const browser = await engine.launch(options);
     try {
       for (const theme of ['light', 'dark']) {
+        await t.test(browserName + ' ' + theme + ': checkout por modalidad', async () => {
+          const customer = { ...cartCustomer, telefono_cliente: '', correo_cliente: '' };
+          const { context, page, categories, menu, header, writes, browserErrors } = await open(browser, theme, [items[0]], customer);
+          try {
+            await page.setViewportSize({ width: 1440, height: 900 });
+            await menu.click();
+            await categories.getByRole('button', { name: 'Hamburguesas', exact: true }).click();
+            await page.locator('.pm-menu-product-card').getByRole('button', { name: 'Ordenar' }).click();
+            await header.getByRole('button', { name: 'Carrito', exact: true }).click();
+            const cart = page.getByRole('dialog', { name: 'Tu pedido' });
+            await cart.getByRole('button', { name: 'Confirmar pedido' }).click();
+            const checkout = page.getByRole('dialog', { name: 'Completa tu pedido' });
+            const title = checkout.getByRole('heading', { name: 'Completa tu pedido' });
+            const body = checkout.getByRole('region', { name: 'Datos y total del pedido' });
+            const close = checkout.getByRole('button', { name: 'Cerrar checkout' });
+            const back = checkout.getByRole('button', { name: 'Volver al carrito' });
+            const next = checkout.getByRole('button', { name: 'Revisar y continuar' });
+            const address = checkout.getByRole('textbox', { name: 'Dirección de entrega' });
+            const reference = checkout.getByRole('textbox', { name: 'Referencia de entrega' });
+            const proof = checkout.getByRole('textbox', { name: /comprobante de transferencia/ });
+            const phone = checkout.getByRole('textbox', { name: 'Teléfono de contacto' });
+            const email = checkout.getByRole('textbox', { name: 'Correo electrónico' });
+            await expect(title).toBeFocused();
+            await expect(checkout).toHaveCSS('background-color', theme === 'light' ? 'rgb(255, 253, 249)' : 'rgb(32, 22, 15)');
+            await expect(next).toHaveCSS('color', theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(38, 20, 6)');
+            await page.keyboard.press('Shift+Tab');
+            await expect(next).toBeFocused();
+            await page.keyboard.press('Tab');
+            await expect(close).toBeFocused();
+            const escaped = await page.locator('.pm-landing-nav button[aria-label="Carrito"]').evaluate((button) => {
+              button.focus();
+              return button.ownerDocument.activeElement === button;
+            });
+            assert.equal(escaped, false);
+
+            await expect(checkout.getByRole('button', { name: 'Local', pressed: true })).toBeVisible();
+            await expect(address).toHaveCount(0);
+            await expect(proof).toHaveCount(0);
+            await next.click();
+            await expect(phone).toHaveAttribute('aria-invalid', 'true');
+            await expect(phone).toBeFocused();
+            await phone.fill('89161389');
+            await email.fill('checkout@prueba.invalid');
+            await expect(phone).toHaveAttribute('aria-invalid', 'false');
+            if (evidence) {
+              await page.evaluate(() => document.fonts.ready);
+              await page.screenshot({ path: path.join(evidence, [browserName, theme, 1440, 'local', 'checkout'].join('-') + '.png') });
+            }
+            await checkout.getByRole('button', { name: 'Retiro', exact: true }).click();
+            await expect(checkout.getByRole('button', { name: 'Retiro', pressed: true })).toBeVisible();
+            await expect(body.getByText('Método de pago · En caja')).toBeVisible();
+            await expect(address).toHaveCount(0);
+            await expect(proof).toHaveCount(0);
+            await expect(phone).toHaveValue('8916-1389');
+            if (evidence) {
+              await page.screenshot({ path: path.join(evidence, [browserName, theme, 1440, 'retiro', 'checkout'].join('-') + '.png') });
+            }
+            await checkout.getByRole('button', { name: 'Delivery', exact: true }).click();
+            await expect(checkout.getByRole('button', { name: 'Delivery', pressed: true })).toBeVisible();
+            await expect(next).toBeEnabled();
+            await next.click();
+            await expect(address).toBeFocused();
+            await expect(address).toHaveAttribute('aria-invalid', 'true');
+            await expect(reference).toHaveAttribute('aria-invalid', 'true');
+            await expect(proof).toHaveAttribute('aria-invalid', 'true');
+            assert.deepEqual(writes, []);
+            await address.fill('Colonia de prueba, casa 12');
+            await reference.fill('Frente al parque');
+            await proof.fill('Transferencia de prueba 4582');
+            await expect(body.locator('.pm-checkout__total strong')).toContainText('20.00');
+
+            for (const orientation of ['vertical', 'horizontal']) {
+              for (const width of widths) {
+                const viewport = layout(width, orientation);
+                await page.setViewportSize(viewport);
+                await body.evaluate((element) => { element.scrollTop = 0; });
+                const dialogBox = await inside(checkout, viewport);
+                await inside(close, viewport);
+                await inside(back, viewport);
+                const footer = await inside(next, viewport);
+                assert.ok(footer.y + footer.height <= dialogBox.y + dialogBox.height);
+                const scroll = await body.evaluate((element) => {
+                  const pageScroll = window.scrollY;
+                  element.scrollTop = element.scrollHeight;
+                  return {
+                    hasOverflow: element.scrollHeight > element.clientHeight,
+                    scroll: element.scrollTop,
+                    wide: element.scrollWidth > element.clientWidth,
+                    samePage: window.scrollY === pageScroll
+                  };
+                });
+                assert.equal(scroll.wide, false, JSON.stringify(viewport));
+                assert.equal(scroll.samePage, true);
+                if (scroll.hasOverflow) assert.ok(scroll.scroll > 0, JSON.stringify(viewport));
+                assert.deepEqual(await next.boundingBox(), footer);
+                if (evidence && [320, 390, 768, 1440].includes(width)) {
+                  if (orientation === 'vertical') await body.evaluate((element) => { element.scrollTop = 0; });
+                  await page.evaluate(() => document.fonts.ready);
+                  await page.screenshot({
+                    path: path.join(evidence, [browserName, theme, width, orientation, 'checkout'].join('-') + '.png')
+                  });
+                }
+              }
+            }
+
+            await back.click();
+            await expect(checkout).toHaveCount(0);
+            await expect(cart.getByRole('heading', { name: 'Tu pedido' })).toBeFocused();
+            await expect(cart.getByText('Producto Hamburguesas', { exact: true })).toBeVisible();
+            await cart.getByRole('button', { name: 'Confirmar pedido' }).click();
+            await expect(checkout).toBeVisible();
+            await page.keyboard.press('Escape');
+            await expect(checkout).toHaveCount(0);
+            await expect(cart).toBeVisible();
+            assert.deepEqual(writes, []);
+            assert.deepEqual(browserErrors, []);
+          } finally {
+            await context.close();
+          }
+        });
+
         await t.test(browserName + ' ' + theme + ': carrito largo y acceso', async () => {
           const { context, page, categories, menu, header, writes, browserErrors } = await open(browser, theme, longCartItems);
           try {
