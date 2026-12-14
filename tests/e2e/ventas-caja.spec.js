@@ -589,6 +589,7 @@ test.describe('Caja: checkout integrado responsive', () => {
         if (allowAccountAdd && method === 'POST' && path === '/ventas/cuentas-abiertas/42/consumos') {
           await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({
             id_cuenta_abierta: 42, id_pedido: 1004, id_sucursal: 1, version: 4,
+            referencia: 'Mesa QA', numero_pedido: 'PED-01004',
             requiere_cocina: false, total: '2095.00', monto_pendiente: '2345.00'
           }) });
           return;
@@ -604,8 +605,8 @@ test.describe('Caja: checkout integrado responsive', () => {
       else if (path === '/ventas/cajas/mi-asignacion-activa' || path === '/ventas/cajas/mi-sesion-activa') payload = { ...session, estado_operativo: 'SESION_ACTIVA_USUARIO', puede_operar: true };
       else if (path === '/ventas/pedidos-pendientes') payload = { items: [], total: 0,
         summary: { total_pedidos_pendientes: 3, monto_total_pendiente: '570.00' } };
-      else if (path === '/ventas/cuentas-abiertas') payload = { items: [{ id_cuenta_abierta: 42, id_sucursal: 1, referencia: 'Mesa QA', estado: 'ABIERTA', version: 3, monto_pendiente: '250.00' }], total: 1, page_size: 20 };
-      else if (path === '/ventas/cuentas-abiertas/42') payload = { id_cuenta_abierta: 42, id_sucursal: 1, referencia: 'Mesa QA', estado: 'ABIERTA', version: 3, monto_pendiente: '250.00' };
+      else if (path === '/ventas/cuentas-abiertas') payload = { items: [{ id_cuenta_abierta: 42, id_sucursal: 1, referencia: 'Mesa QA', nombre_cliente: 'Cliente QA', numero_pedido_inicial: 'PED-01001', estado: 'ABIERTA', version: 3, monto_pendiente: '250.00' }], total: 1, page_size: 20 };
+      else if (path === '/ventas/cuentas-abiertas/42') payload = { id_cuenta_abierta: 42, id_sucursal: 1, referencia: 'Mesa QA', nombre_cliente: 'Cliente QA', numero_pedido_inicial: 'PED-01001', estado: 'ABIERTA', version: 3, monto_pendiente: '250.00' };
       else if (path === '/ventas/catalogos/recetas') payload = recipes;
       else if (path === '/ventas/catalogos/extras-permitidos') payload = [{ id_extra: 901, codigo: 'PAPAS', nombre: 'Papas extra', precio: 20, estado: true, disponible: true, inventario_configurado: true, id_insumo: 1, stock_disponible: 100, cantidad_consumo_base: 1 }];
       else if (path.startsWith('/ventas/catalogos/') || path.startsWith('/ventas/')) payload = [];
@@ -764,6 +765,8 @@ test.describe('Caja: checkout integrado responsive', () => {
     await accountCheckout.getByRole('button', { name: 'Cuenta existente' }).click();
     await accountCheckout.getByRole('button', { name: /Mesa QA/ }).click();
     await expect(accountCheckout.getByText(/Seleccionada:.*Mesa QA/)).toBeVisible();
+    await expect(accountCheckout.locator('.ventas-account-choice__selected')).toContainText('PED-01001');
+    await expect(accountCheckout.locator('.ventas-account-choice__selected')).not.toContainText('Cuenta #42');
     await expect(page.getByTestId('ventas-confirmar-cuenta-carrito')).toBeEnabled();
     await expect(page.locator('.ventas-caja-layout__cart')).toContainText('10 items');
     await page.setViewportSize({ width: 1920, height: 870 });
@@ -773,6 +776,7 @@ test.describe('Caja: checkout integrado responsive', () => {
     allowAccountAdd = true;
     await page.getByTestId('ventas-confirmar-cuenta-carrito').click();
     await expect(page).toHaveURL(/tab=pedidos/);
+    await expect(page.getByText(/PED-01004 confirmado/)).toBeVisible();
     await expect(page.getByRole('region', { name: 'Mesa QA' })).toBeVisible();
     expect(mutations).toHaveLength(1);
     expect(mutations[0].body.version).toBe(3);
@@ -891,7 +895,8 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
       id_pedido: 1000 + number, numero_pedido: `PED-0100${number}`,
       fecha_hora_pedido: `2026-12-06T12:0${number}:00`,
       estado_preparacion: number === 3 ? 'En preparación' : 'Entregado',
-      monto_pendiente: number === 3 ? '145.00' : '120.00',
+      estado_pago_control: 'PENDIENTE_PAGO', estado_pago_nombre: 'Pendiente de pago',
+      monto_pendiente: number === 1 ? '0.00' : number === 3 ? '145.00' : '120.00',
       total: number === 3 ? '145.00' : '120.00',
       items: [{ id_detalle_pedido: 2000 + number, id_pedido: 1000 + number, numero_pedido: `PED-0100${number}`,
         cantidad: 1, nombre_item: 'Alitas BBQ con papas extra y nombre histórico largo',
@@ -992,7 +997,7 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
     await page.goto('/auth/login');
     await page.evaluate(() => localStorage.setItem('smartorder_auth_session_hint', '1'));
     await page.goto('/dashboard/ventas?tab=pedidos');
-    const linkedOrder = page.locator('.ventas-pedidos-card').filter({ hasText: 'Cuenta #42' });
+    const linkedOrder = page.locator('.ventas-pedidos-card').filter({ hasText: 'Cuenta abierta' });
     await expect(linkedOrder).toBeVisible();
     await expect(linkedOrder.getByRole('button', { name: 'Cobrar' })).toHaveCount(0);
     await linkedOrder.getByRole('button', { name: 'Ver cuenta' }).click();
@@ -1009,6 +1014,8 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
     await page.screenshot({ path: testInfo.outputPath('cuentas-1366.png') });
     await expect(page.locator('.cuentas-abiertas__pagination')).toContainText('Por cobrar: L 385.00');
     await expect(page.locator('.cuentas-abiertas__card')).toContainText('PED-01001');
+    await expect(page.locator('.cuentas-abiertas__card strong').first()).toHaveText('Mesa 4 · Cliente QA');
+    await expect(page.locator('.cuentas-abiertas__card .cuentas-abiertas__state')).toHaveClass(/is-success/);
     const accountSearch = page.getByRole('searchbox', { name: 'Buscar código de pedido, referencia o cliente' });
     await accountSearch.fill('PED-01002');
     await expect.poll(() => accountSearchTerms).toContain('PED-01002');
@@ -1016,6 +1023,9 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
     await accountSearch.clear();
     const detailPanel = page.getByRole('region', { name: 'Mesa 4' });
     await expect(detailPanel).toContainText('PED-01002');
+    await expect(detailPanel.locator('.cuentas-abiertas__order')).toHaveCount(3);
+    await expect(detailPanel.locator('.cuentas-abiertas__order').first()).toContainText('Pendiente de pago');
+    await expect(detailPanel.getByText('Pago confirmado')).toHaveCount(0);
     await expect(detailPanel.getByText('Alitas BBQ con papas extra y nombre histórico largo')).toHaveCount(3);
     const desktopGeometry = await page.evaluate(() => {
       const left = document.querySelector('.cuentas-abiertas__master').getBoundingClientRect();
@@ -1057,7 +1067,7 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
     await expect(dialog).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('cuenta-detalle-mobile.png') });
     await dialog.getByRole('button', { name: 'Agregar consumo' }).click();
-    await expect(page.getByText(/Cuenta #42.*acumulado/)).toBeVisible();
+    await expect(page.getByText(/PED-01001.*acumulado/)).toBeVisible();
     await page.getByRole('button', { name: 'Agregar Nuevo consumo de alitas' }).click();
     await page.getByRole('button', { name: 'Abrir carrito de venta' }).click();
     await expect(page.getByRole('dialog', { name: /Nuevo consumo/ }).getByRole('button', { name: 'Confirmar consumo' })).toBeVisible();

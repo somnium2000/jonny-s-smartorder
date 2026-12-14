@@ -13,6 +13,7 @@ import VentaFinalizarOperacionModal from './VentaFinalizarOperacionModal';
 import VentaRegistrarPagoPedidoModal from './VentaRegistrarPagoPedidoModal';
 import ventasService from '../../../../services/ventasService';
 import cuentasAbiertasService from '../../../../services/cuentasAbiertasService';
+import { accountOrderCode, accountTitle } from '../utils/cuentasAbiertasDisplay';
 import CuentaConsumoCheckout from './CuentaConsumoCheckout';
 import '../styles/cuentasAbiertas.css';
 import printerDeviceDetectionService from '../../../../services/printerDeviceDetectionService';
@@ -541,12 +542,13 @@ export default function CajaView({
     }
   }, [accountDraft?.id_sucursal, composer, isSuperAdmin]);
 
-  const completeAccountOperation = (response) => {
+  const completeAccountOperation = (response, draft = accountDraft) => {
+    const title = accountTitle({ ...draft?.account, referencia: response.referencia || draft?.account?.referencia || accountReference });
     setAccountPending(cuentasAbiertasService.pending());
     setAccountReference('');
     composer.resetComposer({ preserveSucursal: true, preserveSession: true, force: true });
     setFinalizarOpen(false);
-    onNotify?.('CUENTA ACTUALIZADA', `Cuenta #${response.id_cuenta_abierta} · pedido #${response.id_pedido} confirmado.`, 'success');
+    onNotify?.('CUENTA ACTUALIZADA', `${title} · ${response.numero_pedido} confirmado.`, 'success');
     onAccountCompleted?.(response);
   };
 
@@ -569,7 +571,7 @@ export default function CajaView({
         : await cuentasAbiertasService.add({ idUsuario: authenticatedUserId,
           idCuenta: draft.account.id_cuenta_abierta,
           payload: { ...payload, version: draft.account.version } });
-      completeAccountOperation(response);
+      completeAccountOperation(response, draft);
     } catch (error) {
       setAccountPending(cuentasAbiertasService.pending());
       setAccountError(error?.code === 'RETRY_SAME_KEY'
@@ -2120,9 +2122,9 @@ export default function CajaView({
           </div>
         </section>, navbarStatusHost) : null}
           {accountDraft ? <div className="cuenta-consumo-banner" role="status">
-          <strong>{accountDraft.operation === 'ABRIR' ? 'Nueva cuenta' : `Cuenta #${accountDraft.account.id_cuenta_abierta}`}</strong>
+          <strong>{accountDraft.operation === 'ABRIR' ? 'Nueva cuenta' : accountTitle(accountDraft.account)}</strong>
           <span>{accountDraft.operation === 'ABRIR' ? 'El primer consumo abrirá la cuenta.'
-            : `${accountDraft.account.referencia || 'Sin referencia'} · ${composer.formatCurrency(accountDraft.account.monto_pendiente)} acumulado · versión ${accountDraft.account.version}`}</span>
+            : `${accountOrderCode(accountDraft.account)} · ${composer.formatCurrency(accountDraft.account.monto_pendiente)} acumulado`}</span>
           {accountDraft.operation === 'ABRIR' ? <label>Referencia
             <input value={accountReference} maxLength={120} placeholder="Ej. Mesa 4" onChange={(event) => setAccountReference(event.target.value)} />
           </label> : null}

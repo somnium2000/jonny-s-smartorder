@@ -1307,11 +1307,11 @@ function PedidoCard({ pedido, busy = false, onSendKitchen, onComplete, onNoEntre
   const correoContacto = String(pedido?.correo_contacto || '').trim();
   const telefonoContacto = String(pedido?.telefono_contacto || pedido?.telefono_normalizado || '').trim();
   const laneCode = mapPedidoStateCode(pedido);
-  const visibleCode = buildPedidoVisibleCode(pedido);
   const orderCode = buildPedidoOrderCode(pedido);
   const pendingPago = isPedidoPendientePago(pedido);
   const puedeCobrar = canCobrarPedido(pedido);
   const idCuenta = toPositiveId(pedido?.id_cuenta_abierta);
+  const visibleCode = idCuenta ? orderCode : buildPedidoVisibleCode(pedido);
   const requiereCocina = pedido?.requiere_cocina === true;
   const requiereRevision = pedido?.requiere_revision === true;
   const kdsVencido = isPedidoKdsVencido(pedido);
@@ -1335,7 +1335,7 @@ function PedidoCard({ pedido, busy = false, onSendKitchen, onComplete, onNoEntre
               </span>
             ) : null}
             {hasCuentaDividida ? <span className="ventas-pedidos-card__badge is-split">Cuenta dividida</span> : null}
-            {idCuenta ? <span className="ventas-pedidos-card__badge is-payment">Cuenta #{idCuenta}</span> : null}
+            {idCuenta ? <span className="ventas-pedidos-card__badge is-payment">Cuenta abierta</span> : null}
             {pendingPago ? <span className="ventas-pedidos-card__badge is-payment">Pago pendiente</span> : null}
             {requiereRevision ? <span className="ventas-pedidos-card__badge is-overdue">Requiere revision</span> : null}
             {kdsVencido ? <span className="ventas-pedidos-card__badge is-overdue">Retrasado</span> : null}

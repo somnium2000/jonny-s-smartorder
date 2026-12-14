@@ -4,6 +4,7 @@ import AppSelect from '../../../../components/common/AppSelect';
 import VentaPaymentMethods from './VentaPaymentMethods';
 import ventasService from '../../../../services/ventasService';
 import cuentasAbiertasService from '../../../../services/cuentasAbiertasService';
+import { accountOrderCode, accountTitle } from '../utils/cuentasAbiertasDisplay';
 import { PAYMENT_OPTIONS } from '../hooks/useVentaComposer';
 import ClienteQuickCreateModal from './ClienteQuickCreateModal';
 
@@ -757,8 +758,8 @@ export default function VentaFinalizarOperacionModal({
             </> : <>
               <label className="ventas-create-modal__field"><span>Buscar cuenta de esta sucursal</span>
                 <input type="search" value={accountSearch} onChange={(event) => setAccountSearch(event.target.value)}
-                  placeholder="Mesa, referencia o cliente" /></label>
-              {selectedAccount ? <p className="ventas-account-choice__selected">Seleccionada: <strong>{selectedAccount.referencia || `Cuenta #${selectedAccount.id_cuenta_abierta}`}</strong> · Saldo {composer.formatCurrency(selectedAccount.monto_pendiente)}</p> : null}
+                  placeholder="Código PED, mesa, referencia o cliente" /></label>
+              {selectedAccount ? <p className="ventas-account-choice__selected">Seleccionada: <strong>{accountTitle(selectedAccount)}</strong> · {accountOrderCode(selectedAccount)} · Saldo {composer.formatCurrency(selectedAccount.monto_pendiente)}</p> : null}
             {accountsLoading ? <p>Cargando cuentas…</p> : null}
             {accountsError ? <p role="alert">{accountsError}</p> : null}
             <div className="ventas-account-choice__list">
@@ -767,8 +768,8 @@ export default function VentaFinalizarOperacionModal({
                 aria-pressed={selectedAccount?.id_cuenta_abierta === account.id_cuenta_abierta}
                 disabled={accountsLoading || isSubmitting || !composer.canContinue}
                 onClick={() => void chooseExistingAccount(account.id_cuenta_abierta)}>
-                <strong>{account.referencia || `Cuenta #${account.id_cuenta_abierta}`}</strong>
-                <span>{account.nombre_cliente || 'Consumidor final'} · {composer.formatCurrency(account.monto_pendiente)}</span>
+                <strong>{accountTitle(account)}</strong>
+                <span>{accountOrderCode(account)} · {composer.formatCurrency(account.monto_pendiente)}</span>
               </button>)}
               {!accountsLoading && !accountsError && !openAccounts.length ? <p>No hay cuentas abiertas en esta sucursal.</p> : null}
             </div>

@@ -41,7 +41,7 @@
 .cuentas-abiertas__card:hover { border-color: #c94f0a; }
 .cuentas-abiertas__card:focus-visible { outline: 3px solid #c94f0a; outline-offset: 2px; }
 .cuentas-abiertas__card > div:first-child { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
-.cuentas-abiertas__card > div:first-child span, .cuentas-abiertas__card p { color: #6d665e; font-size: .88rem; }
+.cuentas-abiertas__card p { color: #6d665e; font-size: .88rem; }
 .cuentas-abiertas__card p { margin: .65rem 0 1rem; }
 .cuentas-abiertas__card-foot button, .cuentas-abiertas__filters button,
 .cuentas-abiertas__pagination button, .cuentas-abiertas__detail footer button,
@@ -68,7 +68,7 @@
 .cuentas-abiertas__detail footer { border-top: 1px solid #eee5da; border-bottom: 0; justify-content: flex-end; }
 .cuentas-abiertas__detail footer button { white-space: nowrap; }
 .cuentas-abiertas__order { border-top: 1px solid #eee5da; padding: .85rem 0; }
-.cuentas-abiertas__order h3 { font-size: 1rem; display: flex; justify-content: space-between; gap: .5rem; }
+.cuentas-abiertas__order h3 { font-size: 1rem; display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; }
 .cuentas-abiertas__order small { font-weight: 400; color: #71695d; }
 .cuentas-abiertas__order ul { list-style: none; padding: 0; margin: .55rem 0 0; }
 .cuentas-abiertas__order li { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .2rem 1rem; padding: .3rem 0; }

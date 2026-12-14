@@ -1,12 +1,13 @@
 import AppSelect from '../../../../components/common/AppSelect';
+import { accountOrderCode, accountTitle } from '../utils/cuentasAbiertasDisplay';
 
 export default function CuentaConsumoCheckout({ composer, accountDraft, reference, onReferenceChange, busy, error, pending, onSubmit, onRecover, onClose, onExitAccount }) {
   const opening = accountDraft.operation === 'ABRIR';
   const account = accountDraft.account;
   return <section className="cuenta-consumo-checkout" aria-labelledby="cuenta-consumo-title">
     <header><div>
-      <small>{opening ? 'Nueva cuenta' : `Cuenta #${account.id_cuenta_abierta} · versión ${account.version}`}</small>
-      <h2 id="cuenta-consumo-title">{opening ? 'Abrir cuenta' : `Agregar consumo a ${account.referencia || `Cuenta #${account.id_cuenta_abierta}`}`}</h2>
+      <small>{opening ? 'Nueva cuenta' : accountOrderCode(account)}</small>
+      <h2 id="cuenta-consumo-title">{opening ? 'Abrir cuenta' : `Agregar consumo a ${accountTitle(account)}`}</h2>
       <p>Este carrito contiene solo los artículos nuevos. Se creará un pedido independiente.</p>
     </div><button type="button" onClick={onExitAccount}>Volver a Pedidos</button></header>
     {opening ? <div className="cuenta-consumo-checkout__fields">
