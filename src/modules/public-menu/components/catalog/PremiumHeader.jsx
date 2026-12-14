@@ -1,134 +1,104 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import PremiumNavCategories from './PremiumNavCategories';
 import PremiumHeaderActions from './PremiumHeaderActions';
+import '../../styles/components/landing-navigation.css';
 
-const MOBILE_MENU_MEDIA_QUERY = '(max-width: 900.98px)';
-
-// PremiumHeader: header unico del catalogo.
-// En mobile agrega menu desplegable de categorias sin cambiar handlers de negocio.
-const PremiumHeader = ({
-  categories = [],
-  selectedCategory = 'all',
-  onSelectCategory,
-  branchName = 'Sucursal',
-  branchId = null,
-  orderTypeLabel = 'Pedido',
-  orderType = '',
-  onChangeBranch,
-  onSelectBranch,
-  branches = [],
-  branchesLoading = false,
-  branchesError = '',
-  onReloadBranches,
-  onChangeOrderType,
-  cartCount = 0,
-  onHomeClick,
-  onUserClick,
-  onLogout,
-  onCartClick,
-  greetingName = '',
-  theme = 'dark',
-  onToggleTheme
-}) => {
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [isMobileViewport, setIsMobileViewport] = useState(() => (
-    typeof window !== 'undefined' && window.matchMedia(MOBILE_MENU_MEDIA_QUERY).matches
-  ));
+const PremiumHeader = ({ categories = [], selectedCategory = 'all', onSelectCategory, ...actions }) => {
+  const [openPanel, setOpenPanel] = useState(null);
+  const headerRef = useRef(null);
+  const triggerRef = useRef(null);
+  const closeCategoriesRef = useRef(null);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
+    if (!openPanel) return undefined;
 
-    const mediaQuery = window.matchMedia(MOBILE_MENU_MEDIA_QUERY);
-    const syncViewportMode = (matches) => {
-      setIsMobileViewport(matches);
-      if (!matches) setMobileMenuOpen(false);
+    const closeOnOutsidePointer = (event) => {
+      if (!headerRef.current?.contains(event.target)) setOpenPanel(null);
     };
 
-    syncViewportMode(mediaQuery.matches);
+    const closeOnEscape = (event) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      setOpenPanel(null);
+      triggerRef.current?.focus({ preventScroll: true });
+    };
 
-    const handleViewportChange = (event) => syncViewportMode(event.matches);
-    if (typeof mediaQuery.addEventListener === 'function') {
-      mediaQuery.addEventListener('change', handleViewportChange);
-      return () => mediaQuery.removeEventListener('change', handleViewportChange);
-    }
+    document.addEventListener('pointerdown', closeOnOutsidePointer);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsidePointer);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [openPanel]);
 
-    mediaQuery.addListener(handleViewportChange);
-    return () => mediaQuery.removeListener(handleViewportChange);
-  }, []);
+  useEffect(() => {
+    if (openPanel === 'categories') closeCategoriesRef.current?.focus({ preventScroll: true });
+  }, [openPanel]);
 
-  const handleSelectCategory = (category) => {
-    onSelectCategory?.(category);
-    setMobileMenuOpen(false);
+  const togglePanel = (panel, event) => {
+    triggerRef.current = event.currentTarget;
+    setOpenPanel((current) => current === panel ? null : panel);
   };
+
+  const closePanel = (restoreFocus = false) => {
+    setOpenPanel(null);
+    if (restoreFocus) triggerRef.current?.focus({ preventScroll: true });
+  };
+
+  const categoriesOpen = openPanel === 'categories';
 
   return (
     <header
-      className={`pm-premium-header ${isMobileViewport && mobileMenuOpen ? 'is-mobile-menu-open' : ''}`}
-      aria-label="Cabecera principal del catalogo"
+      ref={headerRef}
+      className="pm-landing-nav"
+      aria-label="Cabecera principal del catálogo"
+      onBlur={(event) => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) closePanel();
+      }}
     >
-      <div className="pm-premium-header__brand-row">
-        {isMobileViewport ? (
+      <PremiumHeaderActions
+        {...actions}
+        openPanel={openPanel}
+        onTogglePanel={togglePanel}
+        onClosePanel={closePanel}
+        menuButton={(
           <button
             type="button"
-            className="pm-premium-header__menu-btn"
-            onClick={() => setMobileMenuOpen((prev) => !prev)}
-            aria-label="Abrir categorias"
-            aria-expanded={mobileMenuOpen}
+            className="pm-landing-nav__button"
+            aria-expanded={categoriesOpen}
+            aria-controls={categoriesOpen ? 'pm-landing-categories' : undefined}
+            onClick={(event) => togglePanel('categories', event)}
           >
-            <svg className="pm-premium-header__menu-btn-illustration" viewBox="12 14 38 38" aria-hidden="true">
-              <rect x="18.5" y="16" width="28.5" height="33" rx="4.8" ry="4.8" fill="none" stroke="currentColor" strokeWidth="2.8" />
-              <rect x="14.5" y="20" width="5.5" height="3.8" rx="0.9" fill="none" stroke="currentColor" strokeWidth="2.2" />
-              <rect x="14.5" y="27.2" width="5.5" height="3.8" rx="0.9" fill="none" stroke="currentColor" strokeWidth="2.2" />
-              <rect x="14.5" y="34.4" width="5.5" height="3.8" rx="0.9" fill="none" stroke="currentColor" strokeWidth="2.2" />
-              <rect x="14.5" y="41.6" width="5.5" height="3.8" rx="0.9" fill="none" stroke="currentColor" strokeWidth="2.2" />
-              <text x="32.8" y="37.6" textAnchor="middle" fontSize="8.1" fontWeight="900" fill="currentColor">
-                {'MEN\u00da'}
-              </text>
-            </svg>
+            <i className="bi bi-list" aria-hidden="true" />
+            <span>Menú</span>
           </button>
-        ) : null}
+        )}
+      />
 
-      </div>
-
-      {!isMobileViewport ? (
-        <PremiumNavCategories
-          categories={categories}
-          selectedCategory={selectedCategory}
-          onSelectCategory={handleSelectCategory}
-        />
-      ) : null}
-
-      {isMobileViewport && mobileMenuOpen ? (
-        <div className="pm-premium-header__mobile-panel" aria-label="Listado de categorias">
+      {categoriesOpen ? (
+        <div className="pm-landing-nav__categories" id="pm-landing-categories">
+          <div className="pm-landing-nav__categories-header">
+            <strong>Categorías</strong>
+            <button
+              ref={closeCategoriesRef}
+              type="button"
+              className="pm-landing-nav__close"
+              onClick={() => closePanel(true)}
+            >
+              <i className="bi bi-x-lg" aria-hidden="true" />
+              <span>Cerrar menú</span>
+            </button>
+          </div>
           <PremiumNavCategories
             categories={categories}
             selectedCategory={selectedCategory}
-            onSelectCategory={handleSelectCategory}
+            onSelectCategory={(category) => {
+              closePanel(true);
+              onSelectCategory?.(category);
+            }}
           />
         </div>
       ) : null}
-
-      <PremiumHeaderActions
-        branchName={branchName}
-        branchId={branchId}
-        cartCount={cartCount}
-        orderTypeLabel={orderTypeLabel}
-        orderType={orderType}
-        onChangeBranch={onChangeBranch}
-        onSelectBranch={onSelectBranch}
-        branches={branches}
-        branchesLoading={branchesLoading}
-        branchesError={branchesError}
-        onReloadBranches={onReloadBranches}
-        onChangeOrderType={onChangeOrderType}
-        onHomeClick={onHomeClick}
-        onUserClick={onUserClick}
-        onLogout={onLogout}
-        onCartClick={onCartClick}
-        greetingName={greetingName}
-        theme={theme}
-        onToggleTheme={onToggleTheme}
-      />
     </header>
   );
 };

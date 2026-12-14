@@ -1,24 +1,56 @@
-import { useState } from 'react';
-import { PUBLIC_MENU_ORDER_TYPE_OPTIONS } from '../../types/publicMenuTypes';
+import { PUBLIC_MENU_ORDER_TYPE_OPTIONS, PUBLIC_MENU_ORDER_TYPES } from '../../types/publicMenuTypes';
 
-const getOrderTypeIcon = (orderTypeLabel = '') => {
-  const normalized = String(orderTypeLabel || '').toLowerCase();
-  if (normalized.includes('delivery') || normalized.includes('domicilio')) return 'bi-truck';
-  if (normalized.includes('recoger') || normalized.includes('retiro') || normalized.includes('local')) {
-    return 'bi-bag-check-fill';
-  }
-  if (normalized.includes('restaurante') || normalized.includes('comer') || normalized.includes('mesa')) {
-    return 'bi-shop';
-  }
-  return 'bi-receipt-cutoff';
+const ORDER_TYPE_ICONS = {
+  [PUBLIC_MENU_ORDER_TYPES.DINE_IN]: 'bi-shop',
+  [PUBLIC_MENU_ORDER_TYPES.PICKUP]: 'bi-bag-check',
+  [PUBLIC_MENU_ORDER_TYPES.DELIVERY]: 'bi-truck'
 };
 
-// PremiumHeaderActions: acciones compactas del header premium.
-// Muestra iconos pequenos y concentra cambios de contexto en el icono de ubicacion.
-// Props:
-// - branchName/orderTypeLabel: contexto actual para accesibilidad y menu.
-// - onChangeBranch/onChangeOrderType: handlers existentes del flujo.
-// - cartCount: total de items del carrito para badge visual.
+const ORDER_TYPE_LABELS = {
+  [PUBLIC_MENU_ORDER_TYPES.DINE_IN]: 'En local',
+  [PUBLIC_MENU_ORDER_TYPES.PICKUP]: 'Retiro',
+  [PUBLIC_MENU_ORDER_TYPES.DELIVERY]: 'Delivery'
+};
+
+const HeaderPanel = ({
+  panel,
+  icon,
+  label,
+  accessibleLabel,
+  title,
+  openPanel,
+  onTogglePanel,
+  onClick,
+  children
+}) => {
+  const open = openPanel === panel;
+  const panelId = 'pm-landing-panel-' + panel;
+
+  return (
+    <div className={'pm-landing-nav__disclosure pm-landing-nav__disclosure--' + panel}>
+      <button
+        type="button"
+        className="pm-landing-nav__button"
+        aria-label={accessibleLabel}
+        aria-expanded={onClick ? undefined : open}
+        aria-controls={open ? panelId : undefined}
+        onClick={onClick || ((event) => onTogglePanel(panel, event))}
+      >
+        <i className={'bi ' + icon} aria-hidden="true" />
+        <span>{label}</span>
+        {panel !== 'account' && <i className="bi bi-chevron-down" aria-hidden="true" />}
+      </button>
+
+      {open ? (
+        <div className="pm-landing-nav__panel" id={panelId} role="group" aria-label={title}>
+          <strong className="pm-landing-nav__panel-title">{title}</strong>
+          {children}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
 const PremiumHeaderActions = ({
   branchName = 'Sucursal',
   branchId = null,
@@ -38,223 +70,143 @@ const PremiumHeaderActions = ({
   onCartClick,
   greetingName = '',
   theme = 'dark',
-  onToggleTheme
+  onToggleTheme,
+  menuButton,
+  openPanel,
+  onTogglePanel,
+  onClosePanel
 }) => {
-  const [locationMenuOpen, setLocationMenuOpen] = useState(false);
-  const [orderTypeMenuOpen, setOrderTypeMenuOpen] = useState(false);
-  const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const orderTypeIcon = getOrderTypeIcon(orderTypeLabel);
   const hasBranchList = Array.isArray(branches) && branches.length > 0;
+  const nextTheme = theme === 'light' ? 'Oscuro' : 'Claro';
 
-  const handleSelectOrderType = (nextOrderType) => {
-    setOrderTypeMenuOpen(false);
-    onChangeOrderType?.(nextOrderType);
-  };
-
-  const handleUserClick = () => {
-    setLocationMenuOpen(false);
-    setOrderTypeMenuOpen(false);
-    if (!greetingName) {
-      setUserMenuOpen(false);
-      onUserClick?.();
-      return;
-    }
-    setUserMenuOpen((prev) => !prev);
-  };
-
-  const handleLogout = () => {
-    setLocationMenuOpen(false);
-    setOrderTypeMenuOpen(false);
-    setUserMenuOpen(false);
-    onLogout?.();
+  const runAction = (action, restoreFocus = false) => {
+    onClosePanel(restoreFocus);
+    action?.();
   };
 
   return (
-    <div className="pm-premium-header__actions">
-      <div className="pm-premium-header__user-menu-wrap">
+    <div className="pm-landing-nav__bar">
+      <nav className="pm-landing-nav__primary" aria-label="Navegación del menú público">
+        {menuButton}
+        <HeaderPanel
+          panel="account"
+          icon="bi-person-circle"
+          label="Mi cuenta"
+          accessibleLabel={greetingName ? 'Mi cuenta: Usuario ' + greetingName : 'Mi cuenta: Iniciar sesion'}
+          title="Mi cuenta"
+          openPanel={openPanel}
+          onTogglePanel={onTogglePanel}
+          onClick={greetingName ? undefined : () => runAction(onUserClick)}
+        >
+          <button
+            type="button"
+            className="pm-landing-nav__option"
+            onClick={() => runAction(onLogout)}
+          >
+            <i className="bi bi-box-arrow-right" aria-hidden="true" />
+            <span>Cerrar sesión</span>
+          </button>
+        </HeaderPanel>
+
         <button
           type="button"
-          className="pm-premium-header__icon-btn"
-          onClick={handleUserClick}
-          aria-label={greetingName ? `Usuario ${greetingName}` : 'Iniciar sesion'}
-          title={greetingName ? `Hola, ${greetingName}` : 'Iniciar sesion'}
-          aria-expanded={greetingName ? userMenuOpen : undefined}
+          className="pm-landing-nav__button"
+          onClick={() => runAction(onCartClick)}
+          aria-describedby={cartCount > 0 ? 'pm-landing-cart-count' : undefined}
+          aria-label="Carrito"
         >
-          <i className="bi bi-person-fill" aria-hidden="true" />
+          <i className="bi bi-cart3" aria-hidden="true" />
+          <span>Carrito</span>
+          {cartCount > 0 && (
+            <span className="pm-landing-nav__cart-count" id="pm-landing-cart-count">
+              <span className="visually-hidden">Artículos en el carrito: </span>{cartCount}
+            </span>
+          )}
         </button>
 
-        {greetingName && userMenuOpen ? (
-          <div className="pm-premium-header__user-menu" role="menu" aria-label="Menu de usuario">
-            <div className="pm-premium-header__location-menu-title">
-              <i className="bi bi-person-fill" aria-hidden="true" />
-              <span>Sesion</span>
-            </div>
+        <button type="button" className="pm-landing-nav__button" onClick={() => runAction(onHomeClick)}>
+          <i className="bi bi-house-door" aria-hidden="true" />
+          <span>Inicio</span>
+        </button>
+      </nav>
+
+      <div className="pm-landing-nav__context" role="group" aria-label="Contexto del pedido">
+        <HeaderPanel
+          panel="branch"
+          icon="bi-geo-alt"
+          label={branchName}
+          accessibleLabel={'Sucursal: ' + branchName}
+          title="Sucursales disponibles"
+          openPanel={openPanel}
+          onTogglePanel={onTogglePanel}
+        >
+          {branchesLoading && <p role="status">Cargando sucursales…</p>}
+
+          {!branchesLoading && branchesError && (
+            <button type="button" className="pm-landing-nav__option" onClick={onReloadBranches}>
+              <i className="bi bi-arrow-clockwise" aria-hidden="true" />
+              <span>Reintentar carga</span>
+            </button>
+          )}
+
+          {!branchesLoading && !branchesError && hasBranchList && branches.map((branch) => (
             <button
               type="button"
-              className="pm-premium-header__location-menu-item pm-premium-header__user-menu-item"
-              onClick={handleLogout}
-              role="menuitem"
+              key={branch.id}
+              className="pm-landing-nav__option"
+              aria-pressed={Number(branch.id) === Number(branchId)}
+              onClick={() => runAction(() => onSelectBranch?.(branch), true)}
             >
-              <i className="bi bi-box-arrow-right" aria-hidden="true" />
-              <span>Cerrar sesion</span>
+              <i className="bi bi-shop" aria-hidden="true" />
+              <span>{branch.displayName || branch.name || 'Sucursal'}</span>
             </button>
-          </div>
-        ) : null}
-      </div>
+          ))}
 
-      <div className="pm-premium-header__order-type-menu-wrap">
+          {!branchesLoading && !branchesError && !hasBranchList && (
+            <button
+              type="button"
+              className="pm-landing-nav__option"
+              onClick={() => runAction(onChangeBranch, true)}
+            >
+              <i className="bi bi-geo-alt" aria-hidden="true" />
+              <span>Buscar sucursal</span>
+            </button>
+          )}
+        </HeaderPanel>
+
+        <HeaderPanel
+          panel="order"
+          icon={ORDER_TYPE_ICONS[orderType] || 'bi-receipt'}
+          label={ORDER_TYPE_LABELS[orderType] || 'Modalidad'}
+          accessibleLabel={'Tipo de pedido: ' + orderTypeLabel}
+          title="Tipos de pedido"
+          openPanel={openPanel}
+          onTogglePanel={onTogglePanel}
+        >
+          {PUBLIC_MENU_ORDER_TYPE_OPTIONS.map((option) => (
+            <button
+              type="button"
+              key={option.id}
+              className="pm-landing-nav__option"
+              aria-pressed={option.id === orderType}
+              onClick={() => runAction(() => onChangeOrderType?.(option.id), true)}
+            >
+              <i className={'bi ' + ORDER_TYPE_ICONS[option.id]} aria-hidden="true" />
+              <span>{option.title}</span>
+            </button>
+          ))}
+        </HeaderPanel>
+
         <button
           type="button"
-          className="pm-premium-header__icon-btn"
-          onClick={() => {
-            setLocationMenuOpen(false);
-            setUserMenuOpen(false);
-            setOrderTypeMenuOpen((prev) => !prev);
-          }}
-          aria-label={`Tipo de pedido: ${orderTypeLabel}`}
-          title={`Tipo de pedido: ${orderTypeLabel}`}
-          aria-expanded={orderTypeMenuOpen}
+          className="pm-landing-nav__button pm-landing-nav__theme"
+          onClick={() => runAction(onToggleTheme)}
+          aria-label={'Cambiar a modo ' + nextTheme.toLowerCase()}
         >
-          <i className={`bi ${orderTypeIcon}`} aria-hidden="true" />
+          <i className={theme === 'light' ? 'bi bi-moon-stars' : 'bi bi-sun'} aria-hidden="true" />
+          <span>{nextTheme}</span>
         </button>
-
-        {orderTypeMenuOpen ? (
-          <div className="pm-premium-header__order-type-menu" role="menu" aria-label="Tipos de pedido">
-            <div className="pm-premium-header__location-menu-title">
-              <i className="bi bi-receipt-cutoff" aria-hidden="true" />
-              <span>Tipo de pedido</span>
-            </div>
-
-            {PUBLIC_MENU_ORDER_TYPE_OPTIONS.map((option) => {
-              const isCurrent = option.id === orderType;
-              return (
-                <button
-                  type="button"
-                  key={option.id}
-                  className={`pm-premium-header__location-menu-item ${isCurrent ? 'is-current' : ''}`}
-                  onClick={() => handleSelectOrderType(option.id)}
-                >
-                  <i className={`bi ${getOrderTypeIcon(option.title)}`} aria-hidden="true" />
-                  <span>{option.title}</span>
-                </button>
-              );
-            })}
-          </div>
-        ) : null}
       </div>
-
-      <div className="pm-premium-header__location-menu-wrap">
-        <button
-          type="button"
-          className="pm-premium-header__icon-btn"
-          aria-label={`Sucursal: ${branchName}`}
-          title={branchName}
-          onClick={() => {
-            setOrderTypeMenuOpen(false);
-            setUserMenuOpen(false);
-            setLocationMenuOpen((prev) => !prev);
-          }}
-        >
-          <i className="bi bi-geo-alt-fill" aria-hidden="true" />
-        </button>
-
-        {locationMenuOpen ? (
-          <div className="pm-premium-header__location-menu" role="menu" aria-label="Sucursales disponibles">
-            <div className="pm-premium-header__location-menu-title">
-              <i className="bi bi-geo-alt-fill" aria-hidden="true" />
-              <span>Sucursales</span>
-            </div>
-
-            {branchesLoading ? (
-              <div className="pm-premium-header__location-menu-state">Cargando sucursales...</div>
-            ) : null}
-
-            {!branchesLoading && branchesError ? (
-              <button
-                type="button"
-                className="pm-premium-header__location-menu-item"
-                onClick={() => onReloadBranches?.()}
-              >
-                <i className="bi bi-arrow-clockwise" aria-hidden="true" />
-                <span>Reintentar carga</span>
-              </button>
-            ) : null}
-
-            {!branchesLoading && !branchesError && hasBranchList ? (
-              branches.map((branch) => {
-                const isCurrent = Number(branch?.id || 0) === Number(branchId || 0);
-                return (
-                  <button
-                    type="button"
-                    key={branch.id}
-                    className={`pm-premium-header__location-menu-item ${isCurrent ? 'is-current' : ''}`}
-                    onClick={() => {
-                      setLocationMenuOpen(false);
-                      onSelectBranch?.(branch);
-                    }}
-                  >
-                    <i className="bi bi-shop" aria-hidden="true" />
-                    <span>{branch.displayName || branch.name || 'Sucursal'}</span>
-                  </button>
-                );
-              })
-            ) : null}
-
-            {!branchesLoading && !branchesError && !hasBranchList ? (
-              <button
-                type="button"
-                className="pm-premium-header__location-menu-item"
-                onClick={() => {
-                  setLocationMenuOpen(false);
-                  onChangeBranch?.();
-                }}
-              >
-                <i className="bi bi-geo-alt-fill" aria-hidden="true" />
-                <span>Buscar sucursal</span>
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-
-      <button
-        type="button"
-        className="pm-premium-header__icon-btn pm-premium-header__cart-btn"
-        onClick={() => {
-          setLocationMenuOpen(false);
-          setOrderTypeMenuOpen(false);
-          setUserMenuOpen(false);
-          onCartClick?.();
-        }}
-        aria-label="Carrito"
-      >
-        <i className="bi bi-cart3" aria-hidden="true" />
-        {cartCount > 0 ? <span className="pm-premium-header__cart-badge">{cartCount}</span> : null}
-      </button>
-
-      <button
-        type="button"
-        className="pm-premium-header__icon-btn"
-        onClick={() => {
-          setLocationMenuOpen(false);
-          setOrderTypeMenuOpen(false);
-          setUserMenuOpen(false);
-          onHomeClick?.();
-        }}
-        aria-label="Inicio"
-      >
-        <i className="bi bi-house-door-fill" aria-hidden="true" />
-      </button>
-
-      <button
-        type="button"
-        className="pm-premium-header__icon-btn pm-premium-header__theme-btn"
-        onClick={onToggleTheme}
-        aria-label={theme === 'light' ? 'Cambiar a modo oscuro' : 'Cambiar a modo claro'}
-        title={theme === 'light' ? 'Modo oscuro' : 'Modo claro'}
-      >
-        <i className={`bi ${theme === 'light' ? 'bi-moon-stars-fill' : 'bi-sun-fill'}`} aria-hidden="true" />
-      </button>
     </div>
   );
 };
