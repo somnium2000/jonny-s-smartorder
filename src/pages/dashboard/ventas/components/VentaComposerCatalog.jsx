@@ -285,7 +285,7 @@ export default function VentaComposerCatalog({
                     <div
                       key={`DESCUENTO-${kind}-${itemId}`}
                       className="vcp-card ventas-catalog-card-compact ventas-catalog-card-compact--discount"
-                      role="group" tabIndex={0} aria-label={`Tarjeta ${itemName} con descuento`}
+                      role="button" tabIndex={0} aria-label={`Agregar ${itemName} con descuento`}
                       onClick={() => composer.addCatalogItem(kind, row, [], discountAddOptions)}
                       onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); composer.addCatalogItem(kind, row, [], discountAddOptions); } }}
                       data-testid="ventas-catalog-card"
@@ -330,19 +330,6 @@ export default function VentaComposerCatalog({
 
                         <div className="vcp-card__footer">
                           <span className="vcp-card__price">L. {precio.toFixed(2)}</span>
-
-                          <button
-                            type="button"
-                            className="vcp-card__add-btn"
-                            data-testid="ventas-catalog-add"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              composer.addCatalogItem(kind, row, [], discountAddOptions);
-                            }}
-                            aria-label={`Agregar ${itemName} con descuento`}
-                          >
-                            Agregar +
-                          </button>
                         </div>
                       </div>
                     </div>
@@ -393,7 +380,8 @@ export default function VentaComposerCatalog({
               <div
                 key={`${composer.activeCatalog}-${itemId}`}
                 className={`vcp-card ventas-catalog-card-compact ${isOutOfStock ? 'is-out-of-stock' : ''}`}
-                role="group" tabIndex={isOutOfStock ? -1 : 0} aria-disabled={isOutOfStock} aria-label={`Tarjeta ${itemName}`}
+                role="button" tabIndex={isOutOfStock ? -1 : 0} aria-disabled={isOutOfStock}
+                aria-label={isOutOfStock ? `${itemName} agotado` : `Agregar ${itemName}`}
                 onClick={() => {
                   if (isOutOfStock) return;
                   composer.addCatalogItem(kind, row);
@@ -446,21 +434,6 @@ export default function VentaComposerCatalog({
 
                   <div className="vcp-card__footer">
                     <span className="vcp-card__price">L. {precio.toFixed(2)}</span>
-
-                    <button
-                      type="button"
-                      className="vcp-card__add-btn"
-                      data-testid="ventas-catalog-add"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        if (isOutOfStock) return;
-                        composer.addCatalogItem(kind, row);
-                      }}
-                      aria-label={`Agregar ${itemName}`}
-                      disabled={isOutOfStock}
-                    >
-                      {isOutOfStock ? 'Sin stock' : 'Anadir +'}
-                    </button>
                   </div>
                 </div>
               </div>

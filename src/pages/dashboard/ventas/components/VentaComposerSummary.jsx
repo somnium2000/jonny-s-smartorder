@@ -30,6 +30,8 @@ export default function VentaComposerSummary({
   deliveryCost = 0,
   financialOperationsEnabled = true,
   onOpenFinalize,
+  pendingPaymentsCount = 0,
+  onOpenPendingPayments,
   checkoutOpen = false,
   accountMode = false,
   accountBalance = 0,
@@ -112,6 +114,16 @@ export default function VentaComposerSummary({
             <i className="bi bi-cart3" /> {accountMode ? 'Nuevo consumo' : 'Carrito de venta'}
           </div>
           <div className="ventas-cart-panel__header-actions">
+            {!isSheet && !accountMode && pendingPaymentsCount > 0 ? (
+              <button type="button" className="ventas-cart-panel__pending-icon"
+                data-testid="ventas-pendientes-bubble" onClick={onOpenPendingPayments}
+                disabled={!financialOperationsEnabled}
+                aria-label={`Abrir pagos pendientes: ${pendingPaymentsCount} pedidos`}
+                title="Pagos pendientes">
+                <i className="bi bi-cash-stack" aria-hidden="true" />
+                <span>{pendingPaymentsCount}</span>
+              </button>
+            ) : null}
             <span className="ventas-create-modal__count-pill">
               {composer.cartCount} {composer.cartCount === 1 ? 'item' : 'items'}
             </span>

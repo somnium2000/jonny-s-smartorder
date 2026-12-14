@@ -2160,6 +2160,8 @@ export default function CajaView({
             saving={saving}
             deliveryCost={deliveryCostPreview}
             pendingPaymentsSummary={pendientesSummary}
+            pendingPaymentsCount={finalizarOpen ? 0 : Number(pendientesSummary.total) || 0}
+            onOpenPendingPayments={openRegistrarPagoModal}
             financialOperationsEnabled={hasValidCajaSession}
             onOpenFinalize={openFinalizeModal}
             onOpenRegistrarPago={openRegistrarPagoModal}
@@ -2222,15 +2224,6 @@ export default function CajaView({
           <i className="bi bi-chevron-up" aria-hidden="true" />
         </button>
       </div>
-      {!finalizarOpen && !accountDraft && Number(pendientesSummary.total) > 0 ? (
-        <button type="button" className="ventas-pendientes-bubble" data-testid="ventas-pendientes-bubble"
-          onClick={openRegistrarPagoModal} disabled={!hasValidCajaSession}
-          aria-label={`Abrir pagos pendientes: ${pendientesSummary.total} pedidos`}>
-          <i className="bi bi-cash-stack" aria-hidden="true" />
-          <span className="ventas-pendientes-bubble__count">{pendientesSummary.total}</span>
-          <span className="visually-hidden">Abrir modal de pagos pendientes</span>
-        </button>
-      ) : null}
       {cartSheetOpen ? (
         <div className="ventas-caja-mobile-cart-sheet">
           <button
