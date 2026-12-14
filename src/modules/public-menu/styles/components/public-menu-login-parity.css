@@ -141,7 +141,7 @@
 .pm-search-input,
 .pm-sticky-cart-bar,
 .pm-confirm-modal,
-.pm-toast,
+.pm-toast:where(:not(.pm-toast--error)),
 .pm-shell .pm-catalog-header,
 .pm-shell .pm-branch-banner,
 .pm-shell .pm-option-card,
@@ -377,12 +377,6 @@
   background: rgba(40, 167, 69, 0.14) !important;
   border-color: rgba(40, 167, 69, 0.32) !important;
   color: #6fcf97 !important;
-}
-
-.pm-toast--error {
-  background: rgba(220, 53, 69, 0.14) !important;
-  border-color: rgba(220, 53, 69, 0.32) !important;
-  color: #ff8d8d !important;
 }
 
 .pm-shell__content {
@@ -689,7 +683,7 @@
 }
 
 /* Feedback visual claro y profesional para eventos rápidos. */
-.pm-shell .pm-toast {
+.pm-shell .pm-toast:where(:not(.pm-toast--error)) {
   background: #fffdf9;
   color: #3a271a;
   border: 1px solid rgba(166, 118, 78, 0.32);
@@ -698,11 +692,6 @@
 .pm-shell .pm-toast--success {
   background: #edf8f0;
   color: #1e6a3d;
-}
-
-.pm-shell .pm-toast--error {
-  background: #fff1ef;
-  color: #9b2f28;
 }
 
 .pm-shell .pm-product-card__placeholder {

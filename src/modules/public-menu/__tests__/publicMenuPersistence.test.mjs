@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { mkdir, realpath } from 'node:fs/promises';
+import path from 'node:path';
 import process from 'node:process';
 import test from 'node:test';
 import { chromium, devices, expect, webkit } from '@playwright/test';
@@ -212,7 +214,7 @@ test('la reconciliación valida las cantidades y salsas de las líneas que agrup
   assert.match(fractional.messages.join(' '), /Revisa las cantidades/);
 });
 
-test('Carrito público en navegador con StrictMode y API simulada', { timeout: 240_000 }, async (t) => {
+test('Carrito público en navegador con StrictMode y API simulada', { timeout: 360_000 }, async (t) => {
   const previousApi = process.env.VITE_API_URL;
   process.env.VITE_API_URL = '';
   t.after(() => {
@@ -221,7 +223,10 @@ test('Carrito público en navegador con StrictMode y API simulada', { timeout: 2
   });
   const vite = await createServer({
     mode: 'test',
-    server: { host: '127.0.0.1', port: 0, strictPort: false, open: false, hmr: false }
+    server: {
+      host: '127.0.0.1', port: 0, strictPort: false, open: false, hmr: false,
+      fs: { allow: [process.cwd(), await realpath('node_modules')] }
+    }
   });
   t.after(() => vite.close());
   await vite.listen();
@@ -1270,6 +1275,118 @@ test('Carrito público en navegador con StrictMode y API simulada', { timeout: 2
 
   const webkitBrowser = await webkit.launch();
   t.after(() => webkitBrowser.close());
+
+  const evidence = process.env.LND_FEEDBACK_EVIDENCE;
+  if (evidence) await mkdir(evidence, { recursive: true });
+  const widths = [320, 360, 390, 430, 600, 768, 1024, 1280, 1440, 1920];
+  const orientations = ['vertical', 'horizontal'];
+  for (const [name, engine] of [['Chromium', browser], ['WebKit', webkitBrowser]]) {
+    for (const theme of ['light', 'dark']) {
+      await t.test(name + ' ' + theme + ': avisos de pedido y recuperación', async (sub) => {
+        const { page, api } = await open(sub, true, { engine });
+        await page.addInitScript((value) => localStorage.setItem('pm_menu_theme_v2', value), theme);
+        await setupPage(page, origin);
+        await addSimple(page);
+        const cart = await openCart(page);
+        const confirm = cart.getByRole('button', { name: 'Confirmar pedido' });
+
+        const checkLayout = async (block, controls, state, maxWidth) => {
+          for (const orientation of orientations) {
+            for (const width of widths) {
+              const height = orientation === 'vertical' ? Math.max(620, Math.round(width * 1.35))
+                : Math.min(900, Math.round(width * 0.625));
+              await page.setViewportSize({ width, height });
+              await controls[0].scrollIntoViewIfNeeded();
+              const bounds = await block.boundingBox();
+              const label = name + ' ' + theme + ' ' + state + ' ' + width + '×' + height;
+              assert.ok(bounds, label);
+              assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width + 1, label);
+              assert.ok(bounds.width <= maxWidth + 1, label);
+              assert.ok(Math.abs(bounds.x + bounds.width / 2 - width / 2) <= 10, label);
+              for (const control of controls) {
+                const action = await control.boundingBox();
+                assert.ok(action && action.y >= -1 && action.y + action.height <= height + 1, label);
+                const coveredBy = await control.evaluate((button) => {
+                  const { x, y, width, height } = button.getBoundingClientRect();
+                  const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+                  return button.contains(hit) ? null : (hit?.className || hit?.tagName || 'viewport');
+                });
+                assert.equal(coveredBy, null, label);
+              }
+              if (evidence && ((orientation === 'vertical' && [390, 768].includes(width)) ||
+                (orientation === 'horizontal' && [320, 1440].includes(width)))) {
+                await page.screenshot({
+                  path: path.join(evidence, [name, theme, state, width, orientation].join('-') + '.png'),
+                  animations: 'disabled'
+                });
+              }
+            }
+          }
+          await page.setViewportSize({ width: 1440, height: 900 });
+        };
+
+        // Freeze the toast timer so its real rendered state can be inspected at every width.
+        await page.clock.install();
+        await page.clock.pauseAt(new Date(Date.now() + 1000));
+        api.createResponses.push({ status: 400, code: 'PUBLIC_MENU_VALIDATION_ERROR' });
+        await confirm.click();
+        const rejection = page.locator('.pm-toast--error').filter({ hasText: 'El servidor rechazó el envío' });
+        const redMark = rejection.locator('.pm-toast__error-mark i');
+        const dismiss = rejection.getByRole('button', { name: 'Cerrar mensaje' });
+        await expect(redMark).toHaveClass(/bi-x-lg/);
+        await expect(redMark).toHaveCSS('animation-name', 'pm-feedback-mark');
+        await expect(rejection).toHaveCSS('background-color', theme === 'light' ? 'rgb(255, 243, 241)' : 'rgb(51, 27, 25)');
+        await checkLayout(rejection, [dismiss], 'rechazo', 432);
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await expect(redMark).toHaveCSS('animation-name', 'none');
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+        await dismiss.click();
+        await page.clock.resume();
+
+        api.failCreateResponse = true;
+        api.recoveryResponses.push(404);
+        await confirm.click();
+        const uncertain = page.locator('.pm-toast--error');
+        await expect(uncertain).toContainText(/no pudimos confirmar el envío/i);
+        await uncertain.getByRole('button', { name: 'Cerrar mensaje' }).click();
+        const recovery = page.locator('.pm-order-recovery');
+        await expect(recovery).toContainText(/todavía no se confirma el registro/i);
+        await expect(cart.getByRole('button', { name: 'Pedido por verificar' })).toBeDisabled();
+        await cart.getByRole('button', { name: 'Cerrar carrito' }).click();
+        await expect(recovery).toHaveCSS('background-color', theme === 'light' ? 'rgb(255, 248, 235)' : 'rgb(42, 31, 23)');
+        const consult = recovery.getByRole('button', { name: 'Consultar pedido' });
+        const closeAttempt = recovery.getByRole('button', { name: 'Cerrar intento' });
+        await checkLayout(recovery, [consult, closeAttempt], 'recuperacion', 464);
+        const key = api.creates[1].idempotency_key;
+        assert.equal((await readJournal(page)).pending.key, key);
+        await consult.click();
+        const recovered = page.getByRole('dialog', { name: 'Encontramos tu pedido' });
+        await expect(recovered.getByText('VTA-00501')).toBeVisible();
+        assert.deepEqual(api.recoveries.map(({ payload }) => payload.idempotency_key), [key, key]);
+        assert.equal(api.creates.length, 2);
+        assert.equal(api.committed.size, 1);
+        await recovered.getByRole('button', { name: 'Seguir viendo menu' }).click();
+
+        api.failCreateResponse = false;
+        await addSimple(page);
+        await (await openCart(page)).getByRole('button', { name: 'Confirmar pedido' }).click();
+        const success = page.getByRole('dialog', { name: 'Tu orden fue enviada correctamente' });
+        const greenMark = success.locator('.pm-order-success__icon i');
+        const done = success.getByRole('button', { name: 'Seguir viendo menu' });
+        await expect(greenMark).toHaveClass(/bi-check2/);
+        await expect(greenMark).toHaveCSS('color', 'rgb(165, 239, 190)');
+        await expect(greenMark).toHaveCSS('animation-name', 'pm-feedback-mark');
+        await checkLayout(success, [done], 'confirmacion', 520);
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await expect(greenMark).toHaveCSS('animation-name', 'none');
+        await done.click();
+        await expect(success).toHaveCount(0);
+        assert.deepEqual((await readDraft(page)).lines, []);
+        assert.equal(api.creates.length, 3);
+        assert.equal(api.committed.size, 2);
+      });
+    }
+  }
 
   for (const [name, engine, profile] of [
     ['Chromium móvil', browser, devices['Pixel 7']],

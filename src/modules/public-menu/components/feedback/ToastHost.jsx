@@ -18,6 +18,11 @@ const ToastHost = ({ toasts = [], onDismiss }) => {
     <aside className="pm-toast-host" aria-live="assertive">
       {toasts.map((toast) => (
         <article key={toast.id} className={`pm-toast pm-toast--${toast.type}`}>
+          {toast.type === 'error' ? (
+            <span className="pm-toast__error-mark" aria-hidden="true">
+              <i className="bi bi-x-lg" />
+            </span>
+          ) : null}
           <p className="pm-toast__message">{toast.message}</p>
           <button
             type="button"

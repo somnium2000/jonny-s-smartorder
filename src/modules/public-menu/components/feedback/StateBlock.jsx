@@ -5,9 +5,10 @@ const StateBlock = ({
   description,
   actionLabel,
   onAction,
-  secondaryAction
+  secondaryAction,
+  className = ''
 }) => (
-  <section className={`pm-state-block pm-state-block--${variant}`} role="status">
+  <section className={`pm-state-block pm-state-block--${variant} ${className}`.trim()} role="status">
     <h2 className="pm-state-block__title">{title}</h2>
     {description ? <p className="pm-state-block__description">{description}</p> : null}
 

@@ -1415,6 +1415,7 @@ const CatalogScreen = () => {
 
       {pending || orderTrackingUnavailable ? (
         <StateBlock
+          className="pm-order-recovery"
           variant="warning"
           title={pending ? 'Pedido por verificar' : 'Seguimiento del pedido no disponible'}
           description={pending
