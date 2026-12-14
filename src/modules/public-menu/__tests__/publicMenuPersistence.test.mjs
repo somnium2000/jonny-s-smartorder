@@ -1290,7 +1290,7 @@ test('Carrito público en navegador con StrictMode y API simulada', { timeout: 3
         const cart = await openCart(page);
         const confirm = cart.getByRole('button', { name: 'Confirmar pedido' });
 
-        const checkLayout = async (block, controls, state, maxWidth) => {
+        const checkLayout = async (block, controls, state, maxWidth, centeredElements = []) => {
           for (const orientation of orientations) {
             for (const width of widths) {
               const height = orientation === 'vertical' ? Math.max(620, Math.round(width * 1.35))
@@ -1312,6 +1312,16 @@ test('Carrito público en navegador con StrictMode y API simulada', { timeout: 3
                   return button.contains(hit) ? null : (hit?.className || hit?.tagName || 'viewport');
                 });
                 assert.equal(coveredBy, null, label);
+              }
+              if (centeredElements.length) {
+                const panelCenter = await block.evaluate((element) =>
+                  element.getBoundingClientRect().left + element.clientLeft + element.clientWidth / 2
+                );
+                for (const [description, element] of centeredElements) {
+                  const rect = await element.boundingBox();
+                  assert.ok(rect && Math.abs(rect.x + rect.width / 2 - panelCenter) <= 2,
+                    label + ': ' + description + ' debe estar centrado en el panel');
+                }
               }
               if (evidence && ((orientation === 'vertical' && [390, 768].includes(width)) ||
                 (orientation === 'horizontal' && [320, 1440].includes(width)))) {
@@ -1371,12 +1381,13 @@ test('Carrito público en navegador con StrictMode y API simulada', { timeout: 3
         await addSimple(page);
         await (await openCart(page)).getByRole('button', { name: 'Confirmar pedido' }).click();
         const success = page.getByRole('dialog', { name: 'Tu orden fue enviada correctamente' });
-        const greenMark = success.locator('.pm-order-success__icon i');
-        const done = success.getByRole('button', { name: 'Seguir viendo menu' });
+        const panel = success.locator('.pm-order-success');
+        const greenMark = panel.locator('.pm-order-success__icon i');
+        const done = panel.getByRole('button', { name: 'Seguir viendo menu' });
         await expect(greenMark).toHaveClass(/bi-check2/);
         await expect(greenMark).toHaveCSS('color', 'rgb(165, 239, 190)');
         await expect(greenMark).toHaveCSS('animation-name', 'pm-feedback-mark');
-        await checkLayout(success, [done], 'confirmacion', 520);
+        await checkLayout(panel, [done], 'confirmacion', 520, [['check', greenMark], ['botón', done]]);
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await expect(greenMark).toHaveCSS('animation-name', 'none');
         await done.click();
