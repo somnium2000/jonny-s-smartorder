@@ -157,6 +157,9 @@ export default function VentaFinalizarOperacionModal({
     telefono: ''
   });
   const [paidSubmitting, setPaidSubmitting] = useState(false);
+  const [splitEnabled, setSplitEnabled] = useState(false);
+  const [splitPeople, setSplitPeople] = useState(2);
+  const [splitAssignments, setSplitAssignments] = useState({});
   const [pendingSubmitting, setPendingSubmitting] = useState(false);
   const paidSubmittingRef = useRef(false);
   const pendingSubmittingRef = useRef(false);
@@ -439,6 +442,13 @@ export default function VentaFinalizarOperacionModal({
 
   const handlePaidSubmit = async () => {
     if (paidSubmittingRef.current || saving) return;
+    const cartLines = Array.isArray(composer.cart) ? composer.cart : [];
+    const assignments = cartLines.map((line) => Number(splitAssignments[line.cartKey] || 0));
+    if (splitEnabled && (cartLines.length < 2 || assignments.some((person) => person < 1 || person > splitPeople)
+      || new Set(assignments).size < 2)) {
+      setLocalError('Asigna todas las líneas a por lo menos dos personas para dividir la cuenta.');
+      return;
+    }
     if (shouldAskToSaveClientPhone('pagar')) return;
     paidSubmittingRef.current = true;
     setPaidSubmitting(true);
@@ -447,6 +457,11 @@ export default function VentaFinalizarOperacionModal({
     paidErrorPendingRef.current = true;
     try {
       const response = await composer.submitPaidSale({
+        ...(splitEnabled ? { cuentaDividida: Array.from({ length: splitPeople }, (_, index) => ({
+          etiqueta: `Persona ${index + 1}`, orden: index + 1,
+          items: cartLines.flatMap((line, lineIndex) => assignments[lineIndex] === index + 1
+            ? [{ line_index: lineIndex }] : [])
+        })).filter((division) => division.items.length > 0) } : {}),
         contacto: {
           nombre_contacto: resolvedContactName,
           telefono_contacto: normalizeOptionalText(contact.telefono_contacto),
@@ -461,6 +476,9 @@ export default function VentaFinalizarOperacionModal({
         }
       });
       if (response) {
+        setSplitEnabled(false);
+        setSplitPeople(2);
+        setSplitAssignments({});
         paidErrorPendingRef.current = false;
         if (onCompleted) onCompleted();
         else onClose();
@@ -544,6 +562,10 @@ export default function VentaFinalizarOperacionModal({
   const shouldShowExtrasBreakdown = extrasSubtotal > 0;
   const shouldShowDiscountBreakdown = lineDiscountValue > 0 || globalDiscountValue > 0 || totalDiscountValue > 0;
   const cartCount = Number(composer.cartCount ?? composer.cart?.length ?? 0) || 0;
+  const splitPersonAssignments = (composer.cart || []).map((line) => Number(splitAssignments[line.cartKey] || 0));
+  const splitReady = !splitEnabled || ((composer.cart || []).length >= 2
+    && splitPersonAssignments.every((person) => person >= 1 && person <= splitPeople)
+    && new Set(splitPersonAssignments).size >= 2);
   const clienteOptions = (Array.isArray(composer.clientes) ? composer.clientes : []).map((cliente) => ({
     value: String(cliente.value ?? cliente.id_cliente ?? ''),
     label: String(cliente.label ?? cliente.nombre_cliente ?? 'Cliente'),
@@ -567,7 +589,7 @@ export default function VentaFinalizarOperacionModal({
     [selectedCliente?.nombre, selectedCliente?.apellido].filter(Boolean).join(' ')
   );
   const resolvedContactName = normalizeOptionalText(contact.nombre_contacto) || selectedClienteLabel;
-  const isReadyToSubmit = activeTab === 'pagar' && composer.canSubmit;
+  const isReadyToSubmit = activeTab === 'pagar' && composer.canSubmit && splitReady;
   const canalOptions = [
     { value: 'LOCAL', label: 'LOCAL' },
     { value: 'TELEFONO', label: 'TELEFONO' },
@@ -841,6 +863,20 @@ export default function VentaFinalizarOperacionModal({
                   </strong>
                 </div>
               </div>
+              <div className="ventas-finalizar-modal__split">
+                <label><input type="checkbox" checked={splitEnabled} onChange={(event) => setSplitEnabled(event.target.checked)} /> Cuenta dividida</label>
+                {splitEnabled ? <div className="ventas-finalizar-modal__split-body">
+                  <p>Asigna cada línea del carrito a una persona. La venta se cobrará con el método elegido arriba.</p>
+                  {(composer.cart || []).map((line) => <label key={line.cartKey}>
+                    <span>{line.cantidad} × {line.nombre_item}</span>
+                    <select value={splitAssignments[line.cartKey] || ''} onChange={(event) => setSplitAssignments((current) => ({ ...current, [line.cartKey]: event.target.value }))}>
+                      <option value="">Sin asignar</option>
+                      {Array.from({ length: splitPeople }, (_, index) => <option key={index + 1} value={index + 1}>Persona {index + 1}</option>)}
+                    </select>
+                  </label>)}
+                  <button type="button" disabled={splitPeople >= 12} onClick={() => setSplitPeople((current) => current + 1)}>Agregar persona</button>
+                </div> : null}
+              </div>
             </section>
           ) : activeTab === 'pendiente' ? (
             <section className="ventas-finalizar-modal__section">
@@ -1104,7 +1140,7 @@ export default function VentaFinalizarOperacionModal({
               {accountBusy ? 'Guardando…' : 'Confirmar consumo'}
             </button>
           ) : activeTab === 'pagar' ? (
-            <button type="button" className="btn btn-primary ventas-finalizar-inline__footer-confirm" data-testid="ventas-confirmar-pago" onClick={handlePaidSubmit} disabled={!composer.canSubmit || isSubmitting}>
+            <button type="button" className="btn btn-primary ventas-finalizar-inline__footer-confirm" data-testid="ventas-confirmar-pago" onClick={handlePaidSubmit} disabled={!composer.canSubmit || !splitReady || isSubmitting}>
               {paidSubmitting || saving ? 'Guardando...' : 'Confirmar pago y enviar pedido'}
             </button>
           ) : (

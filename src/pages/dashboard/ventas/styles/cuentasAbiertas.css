@@ -98,6 +98,14 @@
 }
 .cuenta-consumo-checkout { grid-column: 1; grid-row: 2; background: #fff; padding: 1.4rem; overflow-y: auto; min-width: 0; min-height: 0; }
 .cuenta-consumo-banner { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; padding: .6rem 1rem; background: #fff0d7; color: #58340d; }
+.cuentas-abiertas__split-toggle { display: flex !important; align-items: center; gap: .5rem; margin: .5rem 0; font-weight: 800; }
+.cuentas-abiertas__split-toggle input { width: 18px; height: 18px; }
+.cuentas-abiertas__split-payments { display: grid; gap: .5rem; }
+.cuentas-abiertas__split-payment { display: grid; grid-template-columns: minmax(70px, .8fr) repeat(3, minmax(85px, 1fr)) auto; align-items: end; gap: .4rem; padding: .55rem; border: 1px solid #ead4c3; border-radius: 9px; background: #fffaf6; }
+.cuentas-abiertas__split-payment label { display: grid; gap: .15rem; min-width: 0; font-size: .78rem; font-weight: 700; }
+.cuentas-abiertas__split-payment input, .cuentas-abiertas__split-payment select { width: 100%; min-width: 0; height: 36px; border: 1px solid #d9bca7; border-radius: 6px; background: #fff; padding: .2rem .4rem; }
+.cuentas-abiertas__split-total { font-weight: 800; color: #a43e0b; }
+@media (max-width: 1100px) { .cuentas-abiertas__split-payment { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .cuenta-consumo-banner span { flex: 1; }
 .cuenta-consumo-banner button { min-height: 38px; border: 1px solid #b68c54; border-radius: 8px; background: #fff; }
 .cuenta-consumo-checkout header, .cuenta-consumo-checkout footer, .cuenta-consumo-checkout__summary { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }

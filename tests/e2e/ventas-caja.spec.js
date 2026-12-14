@@ -239,10 +239,7 @@ const addCatalogItem = async (page, kind, preferredName = '') => {
     await card.locator('.vcp-card__name').innerText().catch(() => '') ||
     kind
   );
-  const addButton = card.getByTestId('ventas-catalog-add')
-    .or(card.getByRole('button', { name: /agregar|anadir|añadir/i }))
-    .first();
-  await addButton.click();
+  await card.click();
   await resolveComplementModalIfOpen(page);
   return itemName;
 };
@@ -424,9 +421,9 @@ test.describe('Caja: deficit de stock con catalogo determinista', () => {
     await expect(stock48Card).toBeVisible();
     await expect(stock0Card).toBeVisible();
     await expect(negativeStockCard).toBeVisible();
-    await expect(stock0Card.getByTestId('ventas-catalog-add')).toBeEnabled();
+    await expect(stock0Card).toHaveAttribute('role', 'button');
 
-    await stock48Card.getByTestId('ventas-catalog-add').click();
+    await stock48Card.click();
     const stock48Line = cartLineByName(page, 'E2E Producto Stock 48');
     const stock48Quantity = stock48Line.getByRole('textbox', { name: /Cantidad de E2E Producto Stock 48/i });
     await expect(stock48Line).toBeVisible();
@@ -439,9 +436,9 @@ test.describe('Caja: deficit de stock con catalogo determinista', () => {
     await incrementStock48.click();
     await expect(stock48Quantity).toHaveValue('49');
 
-    await stock0Card.getByTestId('ventas-catalog-add').click();
+    await stock0Card.click();
     await expect(cartLineByName(page, 'E2E Producto Stock 0')).toBeVisible();
-    await negativeStockCard.getByTestId('ventas-catalog-add').click();
+    await negativeStockCard.click();
     await expect(cartLineByName(page, 'E2E Producto Stock -5')).toBeVisible();
 
     await stock48Quantity.fill('1');
@@ -629,6 +626,11 @@ test.describe('Caja: checkout integrado responsive', () => {
     await expect(page.locator('#ventas-caja-navbar-status')).toContainText('Sesión');
     await page.getByRole('button', { name: 'Contraer detalle de caja activa' }).click();
     await expect(page.getByTestId('ventas-pendientes-bubble')).toContainText('3');
+    const pendingPosition = await page.getByTestId('ventas-pendientes-bubble').evaluate((element) => ({
+      top: element.getBoundingClientRect().top,
+      cartTop: element.closest('.ventas-create-modal__cart-head').getBoundingClientRect().top
+    }));
+    expect(pendingPosition.top - pendingPosition.cartTop).toBeLessThan(16);
     await page.getByTestId('ventas-pendientes-bubble').click();
     await expect(page.getByRole('dialog', { name: 'Registrar pago' })).toBeVisible();
     await page.getByRole('dialog', { name: 'Registrar pago' }).getByRole('button', { name: 'Cerrar' }).click();
@@ -673,6 +675,14 @@ test.describe('Caja: checkout integrado responsive', () => {
     await expect(checkout.getByTestId('ventas-confirmar-pago')).toBeEnabled();
     await checkout.getByRole('group', { name: 'Método de pago' }).getByRole('button', { name: 'Transferencia' }).click();
     await expect(checkout.getByRole('textbox', { name: 'Referencia' })).toHaveValue('POS-123');
+    await checkout.getByRole('checkbox', { name: 'Cuenta dividida' }).check();
+    const divisionSelectors = checkout.locator('.ventas-finalizar-modal__split-body select');
+    await expect(divisionSelectors).toHaveCount(10);
+    await expect(checkout.getByTestId('ventas-confirmar-pago')).toBeDisabled();
+    for (let index = 0; index < 10; index += 1) await divisionSelectors.nth(index).selectOption(index === 0 ? '2' : '1');
+    await expect(checkout.getByTestId('ventas-confirmar-pago')).toBeEnabled();
+    await page.screenshot({ path: testInfo.outputPath('checkout-dividido-1366.png') });
+    await checkout.getByRole('checkbox', { name: 'Cuenta dividida' }).uncheck();
     await checkout.getByTestId('ventas-finalizar-tab-pendiente').click();
     await checkout.getByRole('group', { name: 'Modalidad' }).getByRole('button', { name: 'DELIVERY' }).click();
     await expect(checkout.getByText('Direccion de entrega (opcional)')).toBeVisible();
@@ -945,6 +955,9 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
     await expect(linkedOrder.getByRole('button', { name: 'Cobrar' })).toHaveCount(0);
     await linkedOrder.getByRole('button', { name: 'Ver cuenta' }).click();
     await expect(page.getByText('Mesa 4').first()).toBeVisible();
+    await expect(page.locator('.dashboard-shell')).toHaveClass(/dashboard-shell--caja/);
+    await expect.poll(() => page.locator('.main-content').evaluate((element) =>
+      Math.round(element.getBoundingClientRect().left))).toBe(0);
     await page.screenshot({ path: testInfo.outputPath('cuentas-1366.png') });
     const detailPanel = page.getByRole('region', { name: 'Mesa 4' });
     await expect(detailPanel.getByText('Alitas BBQ con papas extra y nombre histórico largo')).toHaveCount(3);
@@ -1014,8 +1027,17 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
     const mobileAccount = page.getByRole('dialog', { name: 'Mesa 4' });
     await expect(mobileAccount).toBeVisible();
     await mobileAccount.getByRole('button', { name: 'Cobrar' }).click();
-    await mobileAccount.getByRole('group', { name: 'Método de pago' }).getByRole('button', { name: 'Efectivo' }).click();
-    await mobileAccount.getByRole('button', { name: 'Monto exacto' }).click();
+    await mobileAccount.getByRole('checkbox', { name: 'Cuenta dividida' }).check();
+    const splitRows = mobileAccount.locator('.cuentas-abiertas__split-payment');
+    await expect(splitRows).toHaveCount(2);
+    await splitRows.nth(0).getByRole('spinbutton', { name: 'Monto' }).fill('200');
+    await splitRows.nth(0).getByRole('combobox', { name: 'Método' }).selectOption('1');
+    await splitRows.nth(0).getByRole('spinbutton', { name: 'Recibido' }).fill('210');
+    await splitRows.nth(1).getByRole('spinbutton', { name: 'Monto' }).fill('185');
+    await splitRows.nth(1).getByRole('combobox', { name: 'Método' }).selectOption('2');
+    await splitRows.nth(1).getByRole('textbox', { name: 'Referencia' }).fill('POS-QA-185');
+    await expect(mobileAccount.getByRole('button', { name: /Confirmar cobro/ })).toBeEnabled();
+    await page.screenshot({ path: testInfo.outputPath('cuenta-dividida-cobro-mobile.png') });
     allowAccountCharge = true;
     await mobileAccount.getByRole('button', { name: /Confirmar cobro/ }).click();
     await expect(mobileAccount.getByRole('button', { name: 'Recuperar resultado' })).toBeVisible();
@@ -1027,5 +1049,9 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
     expect(printJobs[0]).toMatchObject({ key: 'factura:9001:inicial', body: { tipo_documento: 'factura', es_reimpresion: false } });
     expect(recoveries).toHaveLength(1);
     expect(mutations.filter((entry) => entry.path.endsWith('/cobrar'))).toHaveLength(1);
+    expect(mutations.find((entry) => entry.path.endsWith('/cobrar')).body.pagos_divididos).toEqual([
+      { etiqueta: 'Persona 1', monto: '200.00', id_metodo_pago: 1, monto_recibido: '210.00' },
+      { etiqueta: 'Persona 2', monto: '185.00', id_metodo_pago: 2, referencia_pago: 'POS-QA-185' }
+    ]);
   });
 });

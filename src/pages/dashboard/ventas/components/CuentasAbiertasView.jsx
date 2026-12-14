@@ -12,6 +12,9 @@ const accountLabel = (account) => account?.referencia || `Cuenta #${account?.id_
 const messageFor = (error) => error?.code === 'RETRY_SAME_KEY'
   ? 'Resultado incierto. Recupera esta operación con la misma clave antes de continuar.'
   : error?.message || 'No se pudo completar la operación.';
+const cents = (value) => /^\d+(?:\.\d{1,2})?$/.test(String(value ?? '').trim())
+  ? Math.round(Number(value) * 100) : null;
+const newSplitPayment = () => ({ monto: '', methodId: '', cashReceived: '', reference: '' });
 
 export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, sessionLoading, sessionError,
   initialAccountId, scopeControl, onStartAccount, onOrderConfirmed, onChargeConfirmed, onPrepareChargePrint }) {
@@ -31,6 +34,8 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
   const [cashReceived, setCashReceived] = useState('');
   const [reference, setReference] = useState('');
   const [checkout, setCheckout] = useState(false);
+  const [splitEnabled, setSplitEnabled] = useState(false);
+  const [splitPayments, setSplitPayments] = useState(() => [newSplitPayment(), newSplitPayment()]);
   const [pending, setPending] = useState(() => cuentasAbiertasService.pending());
   const [mobileDetail, setMobileDetail] = useState(() => window.matchMedia('(max-width: 767.98px)').matches);
   const detailRef = useRef(null);
@@ -103,6 +108,8 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
     setSelectedId(id);
     setPrecuenta(null);
     setCheckout(false);
+    setSplitEnabled(false);
+    setSplitPayments([newSplitPayment(), newSplitPayment()]);
     setError('');
     try {
       const result = await cuentasAbiertasService.detail(id);
@@ -136,8 +143,19 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
   const isCash = Boolean(chosenMethod?.afecta_efectivo);
   const total = Number(detail?.monto_pendiente || 0);
   const change = isCash ? Math.max(0, Number(cashReceived || 0) - total) : 0;
+  const splitTotalCents = splitPayments.reduce((sum, payment) => sum + (cents(payment.monto) || 0), 0);
+  const splitValid = splitPayments.length >= 2 && splitPayments.length <= 12
+    && splitPayments.every((payment) => {
+      const amount = cents(payment.monto);
+      const method = methods.find((entry) => String(entry.id_metodo_pago) === payment.methodId);
+      return amount > 0 && method && (method.afecta_efectivo
+        ? cents(payment.cashReceived) >= amount : Boolean(payment.reference.trim()));
+    }) && splitTotalCents === cents(detail?.monto_pendiente);
   const canPay = detail?.estado === 'ABIERTA' && Boolean(idSucursal && idUsuario && sessionId)
-    && Boolean(chosenMethod) && (isCash ? Number(cashReceived) >= total : Boolean(reference.trim())) && !pending;
+    && (splitEnabled ? splitValid : Boolean(chosenMethod)
+      && (isCash ? Number(cashReceived) >= total : Boolean(reference.trim()))) && !pending;
+  const updateSplitPayment = (index, field, value) => setSplitPayments((current) => current.map((payment, position) =>
+    position === index ? { ...payment, [field]: value } : payment));
   const charge = async () => {
     if (!canPay || busy) return;
     const facturaPrintWindow = onPrepareChargePrint?.() || null;
@@ -145,8 +163,14 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
     setError('');
     const payload = {
       id_sucursal: Number(idSucursal), id_sesion_caja: Number(sessionId), version: detail.version,
-      id_metodo_pago: Number(methodId),
-      ...(isCash ? { monto_recibido: Number(cashReceived).toFixed(2) } : { referencia_pago: reference.trim() })
+      ...(splitEnabled ? { pagos_divididos: splitPayments.map((payment, index) => {
+        const method = methods.find((entry) => String(entry.id_metodo_pago) === payment.methodId);
+        return { etiqueta: `Persona ${index + 1}`, monto: (cents(payment.monto) / 100).toFixed(2),
+          id_metodo_pago: Number(payment.methodId), ...(method?.afecta_efectivo
+            ? { monto_recibido: (cents(payment.cashReceived) / 100).toFixed(2) }
+            : { referencia_pago: payment.reference.trim() }) };
+      }) } : { id_metodo_pago: Number(methodId),
+        ...(isCash ? { monto_recibido: Number(cashReceived).toFixed(2) } : { referencia_pago: reference.trim() }) })
     };
     try {
       const result = await cuentasAbiertasService.charge({ idCuenta: detail.id_cuenta_abierta, idUsuario, payload });
@@ -262,13 +286,36 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
             </section> : null}
             {checkout ? <section className="cuentas-abiertas__checkout">
               <h3>Cobrar saldo consolidado</h3><p>Se emitirá una factura por {formatCurrency(detail.monto_pendiente)}.</p>
-              <VentaPaymentMethods className="cuentas-abiertas__methods"
+              <label className="cuentas-abiertas__split-toggle"><input type="checkbox" checked={splitEnabled}
+                onChange={(event) => setSplitEnabled(event.target.checked)} /> Cuenta dividida</label>
+              {splitEnabled ? <div className="cuentas-abiertas__split-payments">
+                {splitPayments.map((payment, index) => {
+                  const method = methods.find((entry) => String(entry.id_metodo_pago) === payment.methodId);
+                  return <div className="cuentas-abiertas__split-payment" key={index}>
+                    <strong>Persona {index + 1}</strong>
+                    <label>Monto<input type="number" min="0.01" step="0.01" value={payment.monto}
+                      onChange={(event) => updateSplitPayment(index, 'monto', event.target.value)} /></label>
+                    <label>Método<select value={payment.methodId} onChange={(event) => updateSplitPayment(index, 'methodId', event.target.value)}>
+                      <option value="">Seleccionar</option>{methods.map((entry) => <option key={entry.id_metodo_pago}
+                        value={entry.id_metodo_pago}>{entry.nombre}</option>)}
+                    </select></label>
+                    {method?.afecta_efectivo ? <label>Recibido<input type="number" min={payment.monto || '0'} step="0.01"
+                      value={payment.cashReceived} onChange={(event) => updateSplitPayment(index, 'cashReceived', event.target.value)} /></label>
+                      : method ? <label>Referencia<input value={payment.reference}
+                        onChange={(event) => updateSplitPayment(index, 'reference', event.target.value)} /></label> : null}
+                    {splitPayments.length > 2 ? <button type="button" onClick={() => setSplitPayments((current) => current.filter((_, position) => position !== index))}>Quitar</button> : null}
+                  </div>;
+                })}
+                <div className="cuentas-abiertas__split-total">Asignado: {formatCurrency(splitTotalCents / 100)} / {formatCurrency(total)}</div>
+                <button type="button" disabled={splitPayments.length >= 12}
+                  onClick={() => setSplitPayments((current) => [...current, newSplitPayment()])}>Agregar persona</button>
+              </div> : <><VentaPaymentMethods className="cuentas-abiertas__methods"
                 options={methods.map((method) => ({ value: String(method.id_metodo_pago), label: method.nombre }))}
                 value={methodId} onChange={setMethodId} />
               {isCash ? <label>Efectivo recibido<input type="number" min={total} step="0.01" value={cashReceived} onChange={(event) => setCashReceived(event.target.value)} />
                 <button type="button" onClick={() => setCashReceived(total.toFixed(2))}>Monto exacto</button>
                 <strong>Cambio estimado: {formatCurrency(change)}</strong></label>
-                : chosenMethod ? <label>Referencia de pago<input value={reference} onChange={(event) => setReference(event.target.value)} /></label> : null}
+                : chosenMethod ? <label>Referencia de pago<input value={reference} onChange={(event) => setReference(event.target.value)} /></label> : null}</>}
               <button type="button" className="btn btn-primary" disabled={!canPay || busy} onClick={charge}>{busy ? 'Cobrando…' : `Confirmar cobro · ${formatCurrency(detail.monto_pendiente)}`}</button>
             </section> : null}
           </div>

@@ -458,8 +458,6 @@
 .ventas-caja-page .ventas-catalog-card-compact .vcp-card__name { margin-right: 0; font-size: 1rem; line-height: 1.2; text-transform: none; }
 .ventas-caja-page .ventas-catalog-card-compact .vcp-card__stock { font-size: .82rem; }
 .ventas-caja-page .ventas-catalog-card-compact .vcp-card__price { font-size: 1.1rem; }
-.ventas-caja-page .ventas-catalog-card-compact .vcp-card__add-btn { width: 38px; min-width: 38px; min-height: 38px; padding: 0; font-size: 0; overflow: hidden; }
-.ventas-caja-page .ventas-catalog-card-compact .vcp-card__add-btn::after { content: '+'; font-size: 1.4rem; line-height: 1; }
 .ventas-caja-page .ventas-create-modal__cart-head { font-size: 1rem; }
 .ventas-caja-page .ventas-cart-panel .ventas-cart__item-name { font-size: .95rem; }
 .ventas-caja-page .ventas-cart-panel .ventas-create-modal__submit,
@@ -517,12 +515,19 @@
 .ventas-account-choice__balance span { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .ventas-account-choice__balance span:last-child { padding-top: 7px; border-top: 1px solid #e8c9b3; color: #af420c; font-size: 1.1rem; font-weight: 800; }
 .ventas-caja-page .ventas-cart-panel .ventas-cart-checkout-action__button:not(:disabled) { background: #c54c08; border-color: #c54c08; color: #fff; }
-.ventas-pendientes-bubble { position: fixed; z-index: 1080; right: calc(clamp(340px, 36vw, 520px) + 20px); bottom: 22px; display: grid; place-items: center; width: 56px; height: 56px; border: 0; border-radius: 50%; background: #bd4b0c; color: #fff; box-shadow: 0 8px 22px rgba(100, 39, 10, .3); }
-.ventas-pendientes-bubble i { font-size: 1.45rem; }
-.ventas-pendientes-bubble__count { position: absolute; top: -5px; right: -4px; display: grid; place-items: center; min-width: 24px; height: 24px; padding: 0 5px; border: 2px solid #fff; border-radius: 20px; background: #681c0b; color: #fff; font-size: .72rem; font-weight: 900; }
-.ventas-pendientes-bubble:hover { background: #9e3909; transform: translateY(-2px); }
-.ventas-pendientes-bubble:focus-visible { outline: 3px solid #ffb365; outline-offset: 3px; }
-@media (max-width: 767.98px) { .ventas-pendientes-bubble { right: 18px; bottom: 92px; width: 50px; height: 50px; } }
+.ventas-cart-panel__pending-icon { position: relative; display: inline-grid; place-items: center; width: 38px; height: 38px; border: 1px solid #e8b690; border-radius: 50%; background: #fff3e9; color: #a83d0b; flex: none; }
+.ventas-cart-panel__pending-icon i { font-size: 1.15rem; }
+.ventas-cart-panel__pending-icon span { position: absolute; top: -5px; right: -6px; min-width: 19px; height: 19px; padding: 0 3px; border-radius: 12px; background: #a83d0b; color: white; font-size: .68rem; font-weight: 800; line-height: 19px; text-align: center; }
+.ventas-cart-panel__pending-icon:hover { background: #ffdfc5; }
+.ventas-cart-panel__pending-icon:focus-visible { outline: 3px solid #ffb365; outline-offset: 2px; }
+.ventas-finalizar-modal__split { margin-top: .6rem; padding: .5rem .7rem; border: 1px solid #eed4c1; border-radius: 9px; background: #fffaf6; }
+.ventas-finalizar-modal__split > label { display: flex; align-items: center; gap: .45rem; margin: 0; font-weight: 800; }
+.ventas-finalizar-modal__split > label input { width: 18px; height: 18px; }
+.ventas-finalizar-modal__split-body { display: grid; gap: .35rem; margin-top: .5rem; }
+.ventas-finalizar-modal__split-body p { margin: 0 0 .2rem; font-size: .8rem; color: #7b5a48; }
+.ventas-finalizar-modal__split-body label { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin: 0; font-size: .83rem; }
+.ventas-finalizar-modal__split-body select { min-height: 32px; min-width: 120px; border: 1px solid #dbbda9; border-radius: 6px; background: #fff; }
+.ventas-finalizar-modal__split-body button { justify-self: start; border: 1px solid #d5a684; border-radius: 6px; background: #fff; color: #a43e0b; font-weight: 700; }
 .ventas-account-choice h3, .ventas-account-choice h4, .ventas-account-choice p { margin: 0; }
 .ventas-account-choice__list { display: grid; gap: 6px; overflow-y: auto; }
 .ventas-account-choice__list button { display: flex; justify-content: space-between; gap: 10px; text-align: left; padding: 10px; border: 1px solid #ddc9b6; border-radius: 10px; background: #fff; }
