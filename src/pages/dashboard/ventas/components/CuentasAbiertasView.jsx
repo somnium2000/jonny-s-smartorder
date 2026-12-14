@@ -23,7 +23,7 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [selectedId, setSelectedId] = useState(null);
+  const [selectedId, setSelectedId] = useState(() => Number(initialAccountId) || null);
   const [detail, setDetail] = useState(null);
   const [precuenta, setPrecuenta] = useState(null);
   const [methods, setMethods] = useState([]);
@@ -35,6 +35,7 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
   const [mobileDetail, setMobileDetail] = useState(() => window.matchMedia('(max-width: 767.98px)').matches);
   const detailRef = useRef(null);
   const detailOpenerRef = useRef(null);
+  const detailRequestRef = useRef(0);
   const detailId = detail?.id_cuenta_abierta;
 
   useEffect(() => {
@@ -85,7 +86,7 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
   }, [deferredSearch, estado, idSucursal, page]);
 
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => { setPage(1); setSelectedId(null); setDetail(null); setPrecuenta(null); }, [idSucursal, idUsuario]);
+  useEffect(() => { detailRequestRef.current += 1; setPage(1); setSelectedId(null); setDetail(null); setPrecuenta(null); }, [idSucursal, idUsuario]);
   useEffect(() => { setPage(1); }, [deferredSearch, estado]);
   useEffect(() => {
     if (!idSucursal) return;
@@ -97,13 +98,18 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
   }, [idSucursal]);
 
   const openDetail = async (id, opener) => {
+    const requestId = ++detailRequestRef.current;
     detailOpenerRef.current = opener;
     setSelectedId(id);
     setPrecuenta(null);
     setCheckout(false);
     setError('');
-    try { setDetail(await cuentasAbiertasService.detail(id)); }
-    catch (cause) { setError(messageFor(cause)); setDetail(null); }
+    try {
+      const result = await cuentasAbiertasService.detail(id);
+      if (requestId === detailRequestRef.current) setDetail(result);
+    } catch (cause) {
+      if (requestId === detailRequestRef.current) { setError(messageFor(cause)); setDetail(null); }
+    }
   };
   useEffect(() => {
     if (!selectedId && !initialAccountId && listing.items?.[0]) {
@@ -211,11 +217,14 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
         <button type="button" onClick={refresh} disabled={loading}>Actualizar</button>
       </div>
       <div className="cuentas-abiertas__list" aria-busy={loading}>
-        {listing.items?.map((account) => <article className="cuentas-abiertas__card" key={account.id_cuenta_abierta}>
+        {listing.items?.map((account) => <article className={`cuentas-abiertas__card ${Number(selectedId) === Number(account.id_cuenta_abierta) ? 'is-selected' : ''}`}
+          key={account.id_cuenta_abierta} role="button" tabIndex={0} aria-pressed={Number(selectedId) === Number(account.id_cuenta_abierta)}
+          onClick={(event) => void openDetail(account.id_cuenta_abierta, event.currentTarget)}
+          onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void openDetail(account.id_cuenta_abierta, event.currentTarget); } }}>
           <div><strong>{accountLabel(account)}</strong><span>#{account.id_cuenta_abierta} · {account.estado}</span></div>
           <p>{account.nombre_cliente || 'Consumidor final'} · Abierta {dateLabel(account.fecha_apertura)}</p>
           <div className="cuentas-abiertas__card-foot"><span>{account.pedidos_count} consumos</span><strong>{formatCurrency(account.monto_pendiente)}</strong>
-            <button type="button" onClick={(event) => void openDetail(account.id_cuenta_abierta, event.currentTarget)}>Ver cuenta</button></div>
+            <span aria-hidden="true">Ver cuenta <i className="bi bi-chevron-right" /></span></div>
         </article>)}
         {!loading && !listing.items?.length ? <p className="cuentas-abiertas__empty">No hay cuentas para esta búsqueda.</p> : null}
       </div>

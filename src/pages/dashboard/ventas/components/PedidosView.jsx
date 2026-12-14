@@ -234,6 +234,11 @@ export default function PedidosView({
     returnAccountId || window.sessionStorage.getItem('ventas.pedidos.section') === 'cuentas' ? 'cuentas' : 'pedidos');
   const [selectedAccountId, setSelectedAccountId] = useState(returnAccountId);
   useEffect(() => {
+    if (!Number(returnAccountId)) return;
+    setSelectedAccountId(Number(returnAccountId));
+    setSection('cuentas');
+  }, [returnAccountId]);
+  useEffect(() => {
     window.sessionStorage.setItem('ventas.pedidos.section', section);
     window.dispatchEvent(new CustomEvent('ventas:pedidos-section', { detail: section }));
   }, [section]);

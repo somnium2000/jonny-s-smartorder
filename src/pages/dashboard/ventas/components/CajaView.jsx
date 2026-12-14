@@ -1,4 +1,5 @@
 ﻿import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import VentaComposerCatalog from './VentaComposerCatalog';
 import VentaComposerSummary from './VentaComposerSummary';
 import { useVentaComposer } from '../hooks/useVentaComposer';
@@ -241,7 +242,6 @@ export default function CajaView({
   onClienteCatalogUpsert,
   onNotify,
   accountDraft = null,
-  onStartAccount,
   onExitAccount,
   onAccountCompleted
 }) {
@@ -550,8 +550,8 @@ export default function CajaView({
     onAccountCompleted?.(response);
   };
 
-  const submitAccountConsumption = async (reference) => {
-    if (!accountDraft || accountBusy || accountPending || !composer.validateComplementosForPending()) return;
+  const submitAccountConsumption = async (reference, draft = accountDraft) => {
+    if (!draft || accountBusy || accountPending || !composer.validateComplementosForPending()) return;
     setAccountBusy(true);
     setAccountError('');
     try {
@@ -560,15 +560,15 @@ export default function CajaView({
         pagoPendiente: { motivo: 'CLIENTE_EN_LOCAL' }, delivery: null
       });
       const { delivery: _delivery, cuenta_dividida: _division, ...payload } = raw;
-      if (Number(payload.id_sucursal) !== Number(accountDraft.id_sucursal)) {
+      if (Number(payload.id_sucursal) !== Number(draft.id_sucursal)) {
         throw new Error('Selecciona la sucursal de la cuenta antes de continuar.');
       }
       assertValidCajaSession(payload);
-      const response = accountDraft.operation === 'ABRIR'
+      const response = draft.operation === 'ABRIR'
         ? await cuentasAbiertasService.open({ idUsuario: authenticatedUserId, payload: { ...payload, referencia: reference || null } })
         : await cuentasAbiertasService.add({ idUsuario: authenticatedUserId,
-          idCuenta: accountDraft.account.id_cuenta_abierta,
-          payload: { ...payload, version: accountDraft.account.version } });
+          idCuenta: draft.account.id_cuenta_abierta,
+          payload: { ...payload, version: draft.account.version } });
       completeAccountOperation(response);
     } catch (error) {
       setAccountPending(cuentasAbiertasService.pending());
@@ -2013,6 +2013,7 @@ export default function CajaView({
     }
   };
 
+  const navbarStatusHost = typeof document === 'undefined' ? null : document.getElementById('ventas-caja-navbar-status');
   return (
     <div className="ventas-page ventas-caja-page ventas-caja-shell">
       <div className="inv-catpro-card inv-prod-card ventas-caja-card">
@@ -2033,7 +2034,7 @@ export default function CajaView({
             </div>
           </div>
         ) : null}
-        <section className={`ventas-caja__session-panel ventas-caja-statusbar ventas-caja-status-compact ${cajaSesionActiva ? 'is-active' : ''} ${cajaStatus.assignmentMissing ? 'is-missing' : ''} ${cajaStatus.loading ? 'is-loading' : ''} ${showCajaDetails ? 'is-expanded' : 'is-collapsed'}`}>
+        {navbarStatusHost ? createPortal(<section className={`ventas-caja__session-panel ventas-caja-statusbar ventas-caja-status-compact ${cajaSesionActiva ? 'is-active' : ''} ${cajaStatus.assignmentMissing ? 'is-missing' : ''} ${cajaStatus.loading ? 'is-loading' : ''} ${showCajaDetails ? 'is-expanded' : 'is-collapsed'}`}>
           <button
             type="button"
             className="ventas-caja-status-compact__toggle"
@@ -2117,6 +2118,7 @@ export default function CajaView({
               </div>
             )}
           </div>
+        </section>, navbarStatusHost) : null}
           {accountDraft ? <div className="cuenta-consumo-banner" role="status">
           <strong>{accountDraft.operation === 'ABRIR' ? 'Nueva cuenta' : `Cuenta #${accountDraft.account.id_cuenta_abierta}`}</strong>
           <span>{accountDraft.operation === 'ABRIR' ? 'El primer consumo abrirá la cuenta.'
@@ -2129,7 +2131,6 @@ export default function CajaView({
             onChange={composer.setSelectedClient} className="app-select--compact app-select--warm" /> : null}
           <button type="button" onClick={onExitAccount}>Volver a Pedidos</button>
           </div> : null}
-        </section>
         <form className="ventas-create-modal__body ventas-caja__body ventas-caja-layout" onSubmit={handleFinancialSubmit}>
           <VentaComposerCatalog
             hidden={finalizarOpen}
@@ -2186,7 +2187,11 @@ export default function CajaView({
             setDeliveryCostPreview(0);
           }}
           onCreatePedidoPendiente={handleCreatePedidoPendiente}
-          onStartAccount={(draft) => { onStartAccount?.(draft); setFinalizarOpen(false); }}
+          onConfirmAccount={(draft, reference) => submitAccountConsumption(reference, draft)}
+          accountBusy={accountBusy}
+          accountError={accountError}
+          accountPending={accountPending}
+          onRecoverAccount={() => void recoverAccountOperation()}
           onDeliveryCostChange={pedidoPendienteComposerGuarded ? undefined : setDeliveryCostPreview}
           onClientesRefresh={onClientesRefresh}
           onClienteCatalogUpsert={onClienteCatalogUpsert}
@@ -2217,6 +2222,15 @@ export default function CajaView({
           <i className="bi bi-chevron-up" aria-hidden="true" />
         </button>
       </div>
+      {!finalizarOpen && !accountDraft && Number(pendientesSummary.total) > 0 ? (
+        <button type="button" className="ventas-pendientes-bubble" data-testid="ventas-pendientes-bubble"
+          onClick={openRegistrarPagoModal} disabled={!hasValidCajaSession}
+          aria-label={`Abrir pagos pendientes: ${pendientesSummary.total} pedidos`}>
+          <i className="bi bi-cash-stack" aria-hidden="true" />
+          <span className="ventas-pendientes-bubble__count">{pendientesSummary.total}</span>
+          <span className="visually-hidden">Abrir modal de pagos pendientes</span>
+        </button>
+      ) : null}
       {cartSheetOpen ? (
         <div className="ventas-caja-mobile-cart-sheet">
           <button

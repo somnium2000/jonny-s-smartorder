@@ -28,10 +28,8 @@ export default function VentaComposerSummary({
   composer,
   saving,
   deliveryCost = 0,
-  pendingPaymentsSummary,
   financialOperationsEnabled = true,
   onOpenFinalize,
-  onOpenRegistrarPago,
   checkoutOpen = false,
   accountMode = false,
   accountBalance = 0,
@@ -47,13 +45,6 @@ export default function VentaComposerSummary({
   const isStandaloneExtraLine = (line) => String(line?.kind || '').toUpperCase() === 'ITEM';
   const hasPreparations = (Array.isArray(composer.cart) ? composer.cart : [])
     .some((line) => ['RECETA', 'ITEM'].includes(String(line?.kind || '').toUpperCase()));
-  const pendingCount = Number(pendingPaymentsSummary?.total ?? 0) || 0;
-  const pendingAmount = Number(pendingPaymentsSummary?.monto ?? 0) || 0;
-  const pendingLabel = pendingPaymentsSummary?.error
-    ? pendingPaymentsSummary.error
-    : pendingPaymentsSummary?.loading
-      ? 'Cargando pendientes...'
-      : `${pendingCount} ${pendingCount === 1 ? 'pedido pendiente' : 'pedidos pendientes'} - ${composer.formatCurrency(pendingAmount)} total pendiente`;
   const lineDiscountDetailsByKey = new Map(
     (Array.isArray(composer.lineDiscountDetails) ? composer.lineDiscountDetails : [])
       .map((entry) => [String(entry?.line?.cartKey || ''), entry])
@@ -156,7 +147,6 @@ export default function VentaComposerSummary({
                 : extrasPerOrderSubtotal * quantity;
               const lineTotal = composer.formatCurrency((line.precio_unitario * quantity) + extrasSubtotal);
               const discountDetail = lineDiscountDetailsByKey.get(String(line.cartKey)) || null;
-              const thumb = line.imagen_principal_url || null;
               const isSimpleProduct = line.kind === 'PRODUCTO';
               const isStandaloneExtra = isStandaloneExtraLine(line);
               const isRecipe = String(line.kind || '').toUpperCase() === 'RECETA';
@@ -188,13 +178,6 @@ export default function VentaComposerSummary({
                   data-cart-kind={line.kind}
                   data-cart-key={line.cartKey}
                 >
-                  <div className="ventas-cart__item-thumb">
-                    {thumb
-                      ? <img src={thumb} alt={line.nombre_item} />
-                      : <div className="ventas-cart__item-thumb-placeholder" />
-                    }
-                  </div>
-
                   <div className="ventas-cart__item-body">
                     <div className="ventas-cart__item-title-row">
                       <div className="ventas-cart__item-name">{line.nombre_item}</div>
@@ -388,16 +371,6 @@ export default function VentaComposerSummary({
           )}
         </div>
       </section>
-
-      {!accountMode ? <section className="ventas-pendientes-compact">
-        <div>
-          <strong>Pagos pendientes</strong>
-          <span>{pendingLabel}</span>
-        </div>
-        <button type="button" onClick={onOpenRegistrarPago} disabled={!financialOperationsEnabled}>
-          <i className="bi bi-cash-coin" /> Cobrar
-        </button>
-      </section> : null}
 
       <footer className="ventas-create-modal__totals">
         {shouldShowExtrasBreakdown ? (

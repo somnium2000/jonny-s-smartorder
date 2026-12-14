@@ -28,6 +28,9 @@
 .cuentas-abiertas button { min-height: 40px; }
 .cuentas-abiertas__list { display: grid; grid-template-columns: 1fr; align-content: start; gap: .7rem; max-height: min(500px, calc(100dvh - 370px)); overflow-y: auto; }
 .cuentas-abiertas__card { border: 1px solid #e5ded3; border-radius: 12px; padding: 1rem; background: #fff; }
+.cuentas-abiertas__card.is-selected { border: 2px solid #c94f0a; background: #fff6ed; box-shadow: 0 0 0 2px rgba(201, 79, 10, .08); }
+.cuentas-abiertas__card:hover { border-color: #c94f0a; }
+.cuentas-abiertas__card:focus-visible { outline: 3px solid #c94f0a; outline-offset: 2px; }
 .cuentas-abiertas__card > div:first-child { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
 .cuentas-abiertas__card > div:first-child span, .cuentas-abiertas__card p { color: #6d665e; font-size: .88rem; }
 .cuentas-abiertas__card p { margin: .65rem 0 1rem; }
@@ -38,6 +41,9 @@
 }
 .cuentas-abiertas button:focus-visible { outline: 3px solid #b56b26; outline-offset: 2px; }
 .cuentas-abiertas__card-foot strong { font-size: 1.1rem; }
+.cuentas-abiertas__card-foot strong { color: #ad3f0a; font-size: 1.22rem; }
+.cuentas-abiertas__card-foot span:last-child { color: #a13c0d; font-weight: 700; white-space: nowrap; }
+.cuentas-abiertas__order h3 { color: #2c160f; font-weight: 800; }
 .cuentas-abiertas__pagination { justify-content: flex-end; margin-top: 1rem; }
 .cuentas-abiertas__notice, .cuentas-abiertas__error, .cuentas-abiertas__hint { padding: .75rem; border-radius: 8px; margin: .8rem 0; }
 .cuentas-abiertas__notice { display: flex; justify-content: space-between; gap: 1rem; background: #fff3d5; }
@@ -111,7 +117,7 @@
 @media (max-width: 600px) { .cuenta-consumo-checkout__fields { grid-template-columns: 1fr; } .cuenta-consumo-checkout header, .cuenta-consumo-checkout footer { flex-wrap: wrap; } }
 
 @media (min-width: 768px) {
-  .ventas-pedidos-page:has(.cuentas-abiertas) { padding: 0; }
+  .ventas-pedidos-page:has(.cuentas-abiertas) { width: 100%; max-width: none; margin: 0; padding: 0; }
   .ventas-pedidos-page:has(.cuentas-abiertas) .ventas-pedidos-section-tabs { padding: 4px 10px; }
   .cuentas-abiertas { display: flex; flex-direction: column; height: calc(100dvh - 132px); min-height: 0; padding: 4px 10px 8px; }
   .cuentas-abiertas__toolbar { min-height: 44px; }

@@ -961,6 +961,8 @@ const Navbar = ({ showMainMenuButton = false, isMainMenuOpen = false, onOpenMain
       </div>
 
       <div className="navbar-right">
+        {location.pathname.startsWith('/dashboard/ventas') && new URLSearchParams(location.search).get('tab') === 'caja'
+          ? <div id="ventas-caja-navbar-status" className="top-navbar__caja-status" /> : null}
         <div className="navbar-icon-group" aria-label="Acciones rapidas">
           <div className="position-relative notifications-dropdown-wrap" ref={notificationsMenuRef}>
             <button
