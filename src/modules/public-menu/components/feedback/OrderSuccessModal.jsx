@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef } from 'react';
+
 const currencyFormatter = new Intl.NumberFormat('es-HN', {
   style: 'currency',
   currency: 'HNL',
@@ -18,24 +20,39 @@ const OrderSuccessModal = ({
   recovered = false,
   onClose
 }) => {
+  const dialogRef = useRef(null);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const dialog = dialogRef.current;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [open]);
+
   if (!open) return null;
 
   const ticket = formatTicket(order);
 
   return (
-    <div className="pm-order-success__backdrop" role="presentation" onClick={onClose}>
-      <section
-        className="pm-order-success"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="pm-order-success-title"
-        onClick={(event) => event.stopPropagation()}
-      >
+    <dialog
+      ref={dialogRef}
+      className="pm-order-success__backdrop"
+      aria-labelledby="pm-order-success-title"
+      aria-describedby="pm-order-success-message"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+    >
+      <section className="pm-order-success">
         <button
           type="button"
           className="pm-order-success__close"
           onClick={onClose}
-          aria-label="Cerrar confirmacion"
+          aria-label="Cerrar confirmación"
         >
           <i className="bi bi-x-lg" aria-hidden="true" />
         </button>
@@ -44,13 +61,11 @@ const OrderSuccessModal = ({
           <i className="bi bi-check2" />
         </div>
 
-        <span className="pm-order-success__eyebrow">Pedido recibido</span>
-        <h2 id="pm-order-success-title">{recovered ? 'Encontramos tu pedido' : 'Tu orden fue enviada correctamente'}</h2>
-        <p>
-          {recovered
-            ? 'Puedes guardar este número para consultar el estado con el restaurante.'
-            : 'Ya estamos preparando tu pedido. Puedes guardar este numero para consultarlo con el restaurante.'}
-        </p>
+        <header className="pm-order-success__heading">
+          <span className="pm-order-success__eyebrow">Pedido recibido</span>
+          <h2 id="pm-order-success-title">{recovered ? 'Encontramos tu pedido' : 'Tu orden fue enviada correctamente'}</h2>
+          <p id="pm-order-success-message">Puedes guardar este número para consultar el estado con el restaurante.</p>
+        </header>
 
         <dl className="pm-order-success__summary">
           {ticket ? (
@@ -91,7 +106,7 @@ const OrderSuccessModal = ({
           </button>
         </div>
       </section>
-    </div>
+    </dialog>
   );
 };
 

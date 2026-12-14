@@ -1,11 +1,24 @@
 /* Confirmacion premium al enviar pedido desde el menu publico. */
-.pm-order-success__backdrop {
+:root:has(.pm-order-success__backdrop[open]) {
+  overflow: hidden;
+}
+
+.pm-order-success__backdrop[open] {
   position: fixed;
   inset: 0;
-  z-index: 110;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
   display: grid;
   place-items: center;
   padding: 1rem;
+  background: transparent;
+}
+
+.pm-order-success__backdrop::backdrop {
   background:
     radial-gradient(circle at 50% 35%, rgba(255, 171, 64, 0.18), transparent 38%),
     rgba(4, 2, 1, 0.78);
@@ -53,13 +66,18 @@
   background: rgba(255, 255, 255, 0.09);
 }
 
+.pm-order-success button:focus-visible {
+  outline: 2px solid #ffc98e;
+  outline-offset: 3px;
+}
+
 .pm-order-success__icon {
   position: relative;
   display: grid;
   place-items: center;
   width: 82px;
   height: 82px;
-  margin-bottom: 1rem;
+  margin: 0 auto 1rem;
   border-radius: 24px;
   color: #a5efbe;
   background: #153d2a;
@@ -70,6 +88,10 @@
   font-size: 2.55rem;
   line-height: 1;
   animation: pm-feedback-mark 280ms ease-out;
+}
+
+.pm-order-success__heading {
+  text-align: center;
 }
 
 .pm-order-success__eyebrow {
@@ -85,7 +107,7 @@
 .pm-order-success h2 {
   position: relative;
   max-width: 420px;
-  margin: 0;
+  margin: 0 auto;
   font-size: clamp(1.75rem, 5vw, 2.6rem);
   font-weight: 900;
   line-height: 1.02;
@@ -94,7 +116,7 @@
 .pm-order-success p {
   position: relative;
   max-width: 420px;
-  margin: 0.9rem 0 1.2rem;
+  margin: 0.9rem auto 1.2rem;
   color: rgba(255, 250, 240, 0.78);
   font-size: 1rem;
   line-height: 1.55;
@@ -134,28 +156,19 @@
 
 .pm-order-success__actions {
   position: relative;
-  display: grid;
-  grid-template-columns: 1.2fr 0.8fr;
-  gap: 0.7rem;
-}
-
-.pm-order-success__primary,
-.pm-order-success__secondary {
-  min-height: 52px;
-  border-radius: 999px;
-  font-weight: 900;
+  display: flex;
+  justify-content: center;
 }
 
 .pm-order-success__primary {
+  width: min(100%, 18rem);
+  min-height: 52px;
+  padding-inline: 1rem;
+  border-radius: 999px;
+  font-weight: 900;
   border: 0;
   color: #1c0e05;
   background: linear-gradient(135deg, #ffb33f, #d77724);
-}
-
-.pm-order-success__secondary {
-  border: 1px solid rgba(255, 200, 137, 0.34);
-  color: #ffe5bf;
-  background: rgba(255, 255, 255, 0.04);
 }
 
 @keyframes pm-order-success-enter {
@@ -172,10 +185,6 @@
 @media (max-width: 520px) {
   .pm-order-success {
     border-radius: 22px;
-  }
-
-  .pm-order-success__actions {
-    grid-template-columns: 1fr;
   }
 }
 
