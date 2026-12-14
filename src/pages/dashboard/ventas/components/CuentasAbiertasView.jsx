@@ -8,7 +8,15 @@ import '../styles/cuentasAbiertas.css';
 const dateLabel = (value) => value ? new Intl.DateTimeFormat('es-HN', {
   timeZone: 'America/Tegucigalpa', dateStyle: 'short', timeStyle: 'short'
 }).format(new Date(parseCajaDateTimeValue(value))) : 'Sin hora';
-const accountLabel = (account) => account?.referencia || `Cuenta #${account?.id_cuenta_abierta}`;
+const accountLabel = (account) => account?.numero_pedido_inicial || 'Cuenta sin pedido';
+const normalizedState = (value) => String(value || '').trim().normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '_').toUpperCase();
+const stateLabel = (value) => ({ ABIERTA: 'Abierta', CERRADA: 'Cerrada', PENDIENTE: 'Pendiente',
+  EN_COCINA: 'En cocina', EN_PREPARACION: 'En preparación', LISTO_PARA_ENTREGA: 'Listo para entregar',
+  COMPLETADO: 'Entregado', ENTREGADO: 'Entregado', NO_ENTREGADO: 'No entregado', CANCELADO: 'Cancelado' }[normalizedState(value)] || '');
+const stateTone = (value) => ['CERRADA', 'COMPLETADO', 'ENTREGADO'].includes(normalizedState(value)) ? 'success'
+  : ['EN_COCINA', 'EN_PREPARACION', 'LISTO_PARA_ENTREGA'].includes(normalizedState(value)) ? 'preparing'
+    : ['CANCELADO', 'NO_ENTREGADO'].includes(normalizedState(value)) ? 'danger' : 'pending';
 const messageFor = (error) => error?.code === 'RETRY_SAME_KEY'
   ? 'Resultado incierto. Recupera esta operación con la misma clave antes de continuar.'
   : error?.message || 'No se pudo completar la operación.';
@@ -17,7 +25,7 @@ const cents = (value) => /^\d+(?:\.\d{1,2})?$/.test(String(value ?? '').trim())
 const newSplitPayment = () => ({ monto: '', methodId: '', cashReceived: '', reference: '' });
 
 export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, sessionLoading, sessionError,
-  initialAccountId, scopeControl, onStartAccount, onOrderConfirmed, onChargeConfirmed, onPrepareChargePrint }) {
+  initialAccountId, scopeControl, onStartAccount, onOrderConfirmed, onChargeConfirmed, onPrepareChargePrint, onSummaryChange }) {
   const [estado, setEstado] = useState('ABIERTA');
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
@@ -85,10 +93,11 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
         id_sucursal: idSucursal, estado, q: deferredSearch, page, page_size: 20
       });
       setListing(response);
+      onSummaryChange?.(response.summary);
       setError('');
     } catch (cause) { setError(messageFor(cause)); }
     finally { setLoading(false); }
-  }, [deferredSearch, estado, idSucursal, page]);
+  }, [deferredSearch, estado, idSucursal, page, onSummaryChange]);
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { detailRequestRef.current += 1; setPage(1); setSelectedId(Number(initialAccountId) || null); setDetail(null); setPrecuenta(null); }, [idSucursal, idUsuario, initialAccountId]);
@@ -233,7 +242,7 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
       <div className="cuentas-abiertas__workspace">
       <div className="cuentas-abiertas__master">
       <div className="cuentas-abiertas__filters">
-        <label><span className="visually-hidden">Buscar cuenta, referencia o cliente</span><input type="search" placeholder="Buscar mesa, nombre o cuenta" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
+        <label><span className="visually-hidden">Buscar código de pedido, referencia o cliente</span><input type="search" placeholder="Buscar pedido, referencia o cliente" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
         <label><span className="visually-hidden">Estado de cuenta</span><select aria-label="Estado de cuenta" value={estado} onChange={(event) => setEstado(event.target.value)}>
           <option value="ABIERTA">Abiertas</option><option value="CERRADA">Cerradas</option><option value="TODAS">Todas</option>
         </select></label>
@@ -245,40 +254,51 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
           key={account.id_cuenta_abierta} role="button" tabIndex={0} aria-pressed={Number(selectedId) === Number(account.id_cuenta_abierta)}
           onClick={(event) => void openDetail(account.id_cuenta_abierta, event.currentTarget)}
           onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void openDetail(account.id_cuenta_abierta, event.currentTarget); } }}>
-          <div><strong>{accountLabel(account)}</strong><span>#{account.id_cuenta_abierta} · {account.estado}</span></div>
-          <p>{account.nombre_cliente || 'Consumidor final'} · Abierta {dateLabel(account.fecha_apertura)}</p>
-          <div className="cuentas-abiertas__card-foot"><span>{account.pedidos_count} consumos</span><strong>{formatCurrency(account.monto_pendiente)}</strong>
-            <span aria-hidden="true">Ver cuenta <i className="bi bi-chevron-right" /></span></div>
+          <div><strong>{accountLabel(account)}</strong><span className={`cuentas-abiertas__state is-${stateTone(account.estado)}`}>{stateLabel(account.estado)}</span></div>
+          <p>{account.referencia || 'Sin referencia'} · {account.nombre_cliente || 'Consumidor final'}</p>
+          <div className="cuentas-abiertas__card-foot"><span>Desde {dateLabel(account.fecha_apertura)} · {account.pedidos_count} pedidos</span><strong>{formatCurrency(account.monto_pendiente)}</strong></div>
         </article>)}
         {!loading && !error && !listing.items?.length ? <p className="cuentas-abiertas__empty">No hay cuentas para esta búsqueda.</p> : null}
       </div>
-      <div className="cuentas-abiertas__pagination"><span>{listing.total || 0} cuentas</span>
+      <div className="cuentas-abiertas__pagination">{listing.summary ? <>
+        <strong>{listing.summary.cuentas_abiertas} cuentas abiertas</strong><strong>Por cobrar: {formatCurrency(listing.summary.saldo_pendiente)}</strong>
+      </> : null}
+        {(listing.total || 0) > (listing.page_size || 20) ? <>
         <button type="button" disabled={page <= 1 || loading} onClick={() => setPage(page - 1)}>Anterior</button>
-        <span>Página {page}</span>
+        <span>{page} / {Math.max(1, Math.ceil((listing.total || 0) / (listing.page_size || 20)))}</span>
         <button type="button" disabled={page * (listing.page_size || 20) >= (listing.total || 0) || loading} onClick={() => setPage(page + 1)}>Siguiente</button>
+        </> : null}
       </div>
       </div>
       <div className="cuentas-abiertas__detail-slot">
       {detail ? <div className="cuentas-abiertas__backdrop" role="presentation">
         <section ref={detailRef} tabIndex={-1} className="cuentas-abiertas__detail" role={mobileDetail ? 'dialog' : 'region'}
           aria-modal={mobileDetail ? 'true' : undefined} aria-labelledby="cuenta-detail-title">
-          <header><div><h2 id="cuenta-detail-title">{accountLabel(detail)}</h2>
-            <p>#{detail.id_cuenta_abierta} · {detail.estado} · Abierta {dateLabel(detail.fecha_apertura)}</p></div>
-            <button type="button" aria-label="Cerrar detalle" onClick={closeDetail}>×</button></header>
+          <header><div><h2 id="cuenta-detail-title">{accountLabel(detail)} · {detail.referencia || detail.nombre_cliente || 'Consumidor final'}</h2>
+            <p>{detail.nombre_cliente || 'Consumidor final'} · Desde {dateLabel(detail.fecha_apertura)}</p></div>
+            <span className={`cuentas-abiertas__state is-${stateTone(detail.estado)}`}>{stateLabel(detail.estado)}</span>
+            {mobileDetail ? <button type="button" aria-label="Cerrar detalle" onClick={closeDetail}>×</button> : null}</header>
           <div className="cuentas-abiertas__detail-body">
-            <p className="cuentas-abiertas__account-client">Cliente: {detail.nombre_cliente || 'Consumidor final'}</p>
+            <h3 className="cuentas-abiertas__consumos-title">Consumos <small>{detail.pedidos?.length || 0} pedidos</small></h3>
             {detail.pedidos?.map((order) => <section className="cuentas-abiertas__order" key={order.id_pedido}>
-              <h3>Pedido #{order.id_pedido} <small>{dateLabel(order.fecha_hora_pedido)} · {order.estado_preparacion} · {formatCurrency(order.monto_pendiente)}</small></h3>
+              <h3><span><i className="bi bi-bell" aria-hidden="true" /> {order.numero_pedido} <small>{dateLabel(order.fecha_hora_pedido)}</small></span>
+                <span className="cuentas-abiertas__order-meta"><span className={`cuentas-abiertas__state is-${stateTone(order.estado_preparacion)}`}>{stateLabel(order.estado_preparacion)}</span>
+                  <span className={`cuentas-abiertas__state is-${Number(order.monto_pendiente) > 0 ? 'pending' : 'success'}`}>
+                    {Number(order.monto_pendiente) > 0 ? 'Pago pendiente' : 'Pagado'}</span><strong>{formatCurrency(order.total)}</strong></span></h3>
               <ul>{order.items?.map((item) => <li key={item.id_detalle_pedido}>
                 <span>{item.cantidad} × {item.nombre_item}</span><strong>{formatCurrency(item.total)}</strong>
+                {item.configuracion_menu?.complementos?.length ? <small>Salsas: {item.configuracion_menu.complementos.map((entry) => entry.nombre).join(', ')}</small> : null}
                 {item.extras?.length ? <small>Extras: {item.extras.map((extra) => `${extra.nombre} × ${extra.cantidad_total}`).join(', ')}</small> : null}
+                {item.observacion ? <small>Obs: {item.observacion}</small> : null}
                 {Number(item.descuento) > 0 ? <small>Descuento: {formatCurrency(item.descuento)}</small> : null}
               </li>)}</ul>
             </section>)}
             {precuenta ? <section className="cuentas-precuenta-paper" aria-label="Precuenta no fiscal">
-              <h3>Precuenta no fiscal</h3><p>{accountLabel(precuenta)} · {dateLabel(precuenta.fecha_apertura)}</p>
+              <div className="cuentas-precuenta-paper__heading"><h3>Precuenta no fiscal</h3>
+                <button type="button" onClick={() => window.print()}><i className="bi bi-printer" aria-hidden="true" /> Imprimir</button></div>
+              <p>{accountLabel(precuenta)} · {dateLabel(precuenta.fecha_apertura)}</p>
               {precuenta.items?.map((item) => <div className="cuentas-precuenta-paper__line" key={item.id_detalle_pedido}>
-                <span>Pedido #{item.id_pedido} · {item.cantidad} × {item.nombre_item}
+                <span>{item.numero_pedido} · {item.cantidad} × {item.nombre_item}
                   {item.extras?.length ? ` · ${item.extras.map((extra) => extra.nombre).join(', ')}` : ''}</span><strong>{formatCurrency(item.total)}</strong>
               </div>)}
               <p>Subtotal {formatCurrency(precuenta.subtotal)} · Impuestos {formatCurrency(precuenta.impuestos)} · Descuentos {formatCurrency(precuenta.descuentos)}</p>
@@ -325,12 +345,11 @@ export default function CuentasAbiertasView({ idSucursal, idUsuario, sessionId, 
               onClick={recover} disabled={busy || Number(pending.idUsuario) !== Number(idUsuario) || Number(pending.idSucursal) !== Number(idSucursal)}>
               {busy ? 'Recuperando…' : 'Recuperar resultado'}
             </button> : null}
-            <button type="button" onClick={showPrecuenta} disabled={busy}>Ver precuenta</button>
-            {precuenta ? <button type="button" onClick={() => window.print()}>Imprimir precuenta</button> : null}
             {detail.estado === 'ABIERTA' ? <>
-              <button type="button" disabled={!!pending || !sessionId} onClick={() => onStartAccount({ operation: 'AGREGAR', id_sucursal: idSucursal, account: detail })}>Agregar consumo</button>
-              <button type="button" disabled={!!pending || !sessionId} onClick={() => setCheckout(true)}>Cobrar</button>
+              <button type="button" disabled={!!pending || !sessionId} onClick={() => onStartAccount({ operation: 'AGREGAR', id_sucursal: idSucursal, account: detail })}><i className="bi bi-plus-lg" aria-hidden="true" /> Agregar consumo</button>
             </> : null}
+            <button type="button" onClick={showPrecuenta} disabled={busy}><i className="bi bi-receipt" aria-hidden="true" /> Ver cuenta</button>
+            {detail.estado === 'ABIERTA' ? <button type="button" disabled={!!pending || !sessionId} onClick={() => setCheckout(true)}><i className="bi bi-check-circle" aria-hidden="true" /> Cobrar</button> : null}
           </footer>
         </section>
       </div> : <div className="cuentas-abiertas__empty-detail"><strong>Selecciona una cuenta</strong><p>Consulta sus consumos, precuenta y saldo.</p></div>}

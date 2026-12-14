@@ -644,6 +644,28 @@ test.describe('Caja: checkout integrado responsive', () => {
     }
     await addExtrasToLine(page, 'RECETA', 0, 1);
     await expect(await cartLines(page, 'RECETA')).toHaveCount(10);
+    const firstCartLine = (await cartLines(page, 'RECETA')).first();
+    await firstCartLine.getByTestId('ventas-cart-observacion-toggle').click();
+    await firstCartLine.getByTestId('ventas-cart-observacion').fill('Sin picante, salsa aparte');
+    await firstCartLine.getByTestId('ventas-cart-observacion-toggle').click();
+    await expect(firstCartLine).toContainText('Salsas:');
+    await expect(firstCartLine).toContainText('Papas extra');
+    await expect(firstCartLine).toContainText('Obs: Sin picante, salsa aparte');
+    const cartPanel = page.locator('.ventas-caja-layout__cart');
+    const summaryToggle = cartPanel.getByRole('button', { name: 'Resumen' });
+    await expect(summaryToggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(cartPanel.getByText('Subtotal bruto')).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath('carrito-10-1366-768.png') });
+    await summaryToggle.click();
+    await expect(summaryToggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(cartPanel.getByText('Subtotal bruto')).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('carrito-resumen-expandido-1366-768.png') });
+    await summaryToggle.click();
+    await page.setViewportSize({ width: 1366, height: 620 });
+    await expect(cartPanel.getByRole('button', { name: 'Continuar' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(620 + GEOMETRY_TOLERANCE_PX);
+    await page.screenshot({ path: testInfo.outputPath('carrito-10-1366-620.png') });
+    await page.setViewportSize({ width: 1366, height: 768 });
     await page.getByRole('searchbox', { name: 'Buscar en Recetas' }).fill('Alitas 8');
     const checkout = await openFinalize(page);
     await expect(page.locator('.ventas-caja-layout__catalog')).toBeHidden();
@@ -850,6 +872,7 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
 
   test('muestra consumos historicos, precuenta y solo el nuevo consumo', async ({ page }, testInfo) => {
     const mutations = [];
+    const accountSearchTerms = [];
     let allowAccountOpen = false;
     let accountOpened = false;
     let allowAccountCharge = false;
@@ -861,13 +884,16 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
     const account = {
       id_cuenta_abierta: 42, id_sucursal: 1, referencia: 'Mesa 4', nombre_cliente: 'Cliente QA',
       estado: 'ABIERTA', version: 3, fecha_apertura: '2026-12-06T12:00:00',
-      monto_pendiente: '385.00', total: '385.00', pedidos_count: 3
+      monto_pendiente: '385.00', total: '385.00', pedidos_count: 3,
+      numero_pedido_inicial: 'PED-01001'
     };
     const orders = [1, 2, 3].map((number) => ({
-      id_pedido: 1000 + number, fecha_hora_pedido: `2026-12-06T12:0${number}:00`,
+      id_pedido: 1000 + number, numero_pedido: `PED-0100${number}`,
+      fecha_hora_pedido: `2026-12-06T12:0${number}:00`,
       estado_preparacion: number === 3 ? 'En preparación' : 'Entregado',
       monto_pendiente: number === 3 ? '145.00' : '120.00',
-      items: [{ id_detalle_pedido: 2000 + number, id_pedido: 1000 + number,
+      total: number === 3 ? '145.00' : '120.00',
+      items: [{ id_detalle_pedido: 2000 + number, id_pedido: 1000 + number, numero_pedido: `PED-0100${number}`,
         cantidad: 1, nombre_item: 'Alitas BBQ con papas extra y nombre histórico largo',
         precio_unitario: '100.00', total: number === 3 ? '145.00' : '120.00',
         extras: [{ nombre: 'Papas extra', cantidad_total: 1, precio_unitario: '20.00' }] }]
@@ -925,9 +951,14 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
         departamentos: [{ id_tipo_departamento: 5, nombre_departamento: 'Alitas' }],
         departamento_activo: { id_tipo_departamento: 5 }, recetas: recipes, sesion_caja: session }, meta: {} };
       else if (path === '/ventas/cajas/mi-asignacion-activa' || path === '/ventas/cajas/mi-sesion-activa') payload = { ...session, estado_operativo: 'SESION_ACTIVA_USUARIO', puede_operar: true };
-      else if (path === '/ventas/cuentas-abiertas') payload = { items: accountClosed ? [] : [
+      else if (path === '/ventas/cuentas-abiertas') {
+        accountSearchTerms.push(url.searchParams.get('q') || '');
+        payload = { items: accountClosed ? [] : [
         ...(accountOpened ? [{ ...account, id_cuenta_abierta: 43, referencia: 'Mesa nueva', monto_pendiente: '140.00', pedidos_count: 1, version: 1 }] : []), account
-      ], total: accountClosed ? 0 : accountOpened ? 2 : 1, page_size: 20 };
+      ], total: accountClosed ? 0 : accountOpened ? 2 : 1, page_size: 20,
+      summary: { cuentas_abiertas: accountClosed ? 0 : accountOpened ? 2 : 1,
+        saldo_pendiente: accountClosed ? '0.00' : accountOpened ? '525.00' : '385.00' } };
+      }
       else if (path === '/ventas/cuentas-abiertas/metodos-pago') payload = { items: [
         { id_metodo_pago: 1, codigo: 'EFECTIVO', nombre: 'Efectivo', afecta_efectivo: true },
         { id_metodo_pago: 2, codigo: 'TARJETA', nombre: 'Tarjeta', afecta_efectivo: false },
@@ -936,7 +967,8 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
       else if (path === '/ventas/cuentas-abiertas/42') payload = { ...account,
         ...(accountClosed ? { estado: 'CERRADA', monto_pendiente: '0.00', version: 4 } : {}), pedidos: orders };
       else if (path === '/ventas/cuentas-abiertas/43') payload = { ...account, id_cuenta_abierta: 43, referencia: 'Mesa nueva', monto_pendiente: '140.00', pedidos_count: 1, version: 1,
-        pedidos: [{ id_pedido: 1004, fecha_hora_pedido: '2026-12-06T12:04:00', estado_preparacion: 'EN_COCINA', monto_pendiente: '140.00', items: [{ id_detalle_pedido: 2004, cantidad: 1, nombre_item: 'Nuevo consumo de alitas', total: '140.00' }] }] };
+        numero_pedido_inicial: 'PED-01004',
+        pedidos: [{ id_pedido: 1004, numero_pedido: 'PED-01004', fecha_hora_pedido: '2026-12-06T12:04:00', estado_preparacion: 'EN_COCINA', monto_pendiente: '140.00', total: '140.00', items: [{ id_detalle_pedido: 2004, cantidad: 1, nombre_item: 'Nuevo consumo de alitas', total: '140.00' }] }] };
       else if (path === '/ventas/pedidos/1004/comanda') payload = { id_pedido: 1004, numero_pedido: 'PED-01004', id_sucursal: 1, nombre_sucursal: 'Tegucigalpa',
         total_productos: 1, items: [{ id_receta: 91, tipo_item: 'RECETA', cantidad: 1, nombre_item: 'Nuevo consumo de alitas' }] };
       else if (path === '/ventas/cuentas-abiertas/42/precuenta') payload = { ...account,
@@ -970,11 +1002,20 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
       Math.round(element.getBoundingClientRect().left))).toBe(0);
     await expect(page.locator('.ventas-pedidos-topbar h1')).toHaveText('Pedidos');
     await expect(page.getByRole('button', { name: 'Abrir cuenta' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: /Cuentas abiertas/ })).toContainText('1');
     const filterRows = await page.locator('.cuentas-abiertas__filters input, .cuentas-abiertas__filters select')
       .evaluateAll((elements) => elements.map((element) => Math.round(element.getBoundingClientRect().top)));
     expect(Math.abs(filterRows[0] - filterRows[1])).toBeLessThanOrEqual(4);
     await page.screenshot({ path: testInfo.outputPath('cuentas-1366.png') });
+    await expect(page.locator('.cuentas-abiertas__pagination')).toContainText('Por cobrar: L 385.00');
+    await expect(page.locator('.cuentas-abiertas__card')).toContainText('PED-01001');
+    const accountSearch = page.getByRole('searchbox', { name: 'Buscar código de pedido, referencia o cliente' });
+    await accountSearch.fill('PED-01002');
+    await expect.poll(() => accountSearchTerms).toContain('PED-01002');
+    await expect(page.locator('.cuentas-abiertas__card')).toContainText('PED-01001');
+    await accountSearch.clear();
     const detailPanel = page.getByRole('region', { name: 'Mesa 4' });
+    await expect(detailPanel).toContainText('PED-01002');
     await expect(detailPanel.getByText('Alitas BBQ con papas extra y nombre histórico largo')).toHaveCount(3);
     const desktopGeometry = await page.evaluate(() => {
       const left = document.querySelector('.cuentas-abiertas__master').getBoundingClientRect();
@@ -984,18 +1025,22 @@ test.describe('Pedidos: cuentas abiertas responsive', () => {
     });
     expect(desktopGeometry.detailLeft).toBeGreaterThanOrEqual(desktopGeometry.leftRight);
     expect(desktopGeometry.footerBottom).toBeLessThanOrEqual(desktopGeometry.viewportHeight);
-    await detailPanel.getByRole('button', { name: 'Ver precuenta' }).click();
+    await detailPanel.getByRole('button', { name: 'Ver cuenta' }).click();
     await expect(detailPanel.getByText('Precuenta no fiscal')).toBeVisible();
-    await detailPanel.getByRole('button', { name: 'Imprimir precuenta' }).click();
+    await detailPanel.getByRole('button', { name: 'Imprimir' }).click();
     expect(await page.evaluate(() => window.__precuentaPrinted)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('cuenta-detalle-1366.png') });
+    await page.setViewportSize({ width: 1366, height: 620 });
+    await expect.poll(() => page.locator('.cuentas-abiertas__detail footer').evaluate((element) =>
+      Math.round(element.getBoundingClientRect().bottom))).toBeLessThanOrEqual(620);
+    await page.screenshot({ path: testInfo.outputPath('cuenta-detalle-1366-620.png') });
     await page.setViewportSize({ width: 900, height: 768 });
     await page.reload();
-    await page.getByRole('tab', { name: 'Cuentas abiertas' }).click();
+    await page.getByRole('tab', { name: /Cuentas abiertas/ }).click();
     await page.locator('.cuentas-abiertas__card').filter({ hasText: 'Mesa 4' }).click();
     await expect(page.getByRole('region', { name: 'Mesa 4' })).toBeVisible();
-    await page.getByRole('region', { name: 'Mesa 4' }).getByRole('button', { name: 'Ver precuenta' }).click();
-    await expect(page.getByRole('button', { name: 'Imprimir precuenta' })).toBeVisible();
+    await page.getByRole('region', { name: 'Mesa 4' }).getByRole('button', { name: 'Ver cuenta' }).click();
+    await expect(page.getByRole('button', { name: 'Imprimir' })).toBeVisible();
     const tabletGeometry = await page.evaluate(() => ({
       listRight: document.querySelector('.cuentas-abiertas__master').getBoundingClientRect().right,
       detailLeft: document.querySelector('.cuentas-abiertas__detail').getBoundingClientRect().left,

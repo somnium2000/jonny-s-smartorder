@@ -1,6 +1,7 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import AppSelect from '../../../../components/common/AppSelect';
 import ventasService from '../../../../services/ventasService';
+import cuentasAbiertasService from '../../../../services/cuentasAbiertasService';
 import sucursalesService from '../../../../services/sucursalesService';
 import { createCocinaAudioManager } from '../../cocina/utils/cocinaAudio';
 import { formatCurrency, normalizeVentaDetail } from '../utils/ventasHelpers';
@@ -233,6 +234,7 @@ export default function PedidosView({
   const [section, setSection] = useState(() =>
     returnAccountId || window.sessionStorage.getItem('ventas.pedidos.section') === 'cuentas' ? 'cuentas' : 'pedidos');
   const [selectedAccountId, setSelectedAccountId] = useState(returnAccountId);
+  const [accountSummary, setAccountSummary] = useState(null);
   useEffect(() => {
     if (!Number(returnAccountId)) return;
     setSelectedAccountId(Number(returnAccountId));
@@ -332,6 +334,14 @@ export default function PedidosView({
     selectedSucursalId,
     selectedSucursalIsValid
   ]);
+  useEffect(() => {
+    if (!effectiveSucursalId) { setAccountSummary(null); return undefined; }
+    let active = true;
+    cuentasAbiertasService.list({ id_sucursal: effectiveSucursalId, estado: 'ABIERTA', page: 1, page_size: 1 })
+      .then((response) => { if (active) setAccountSummary(response.summary || null); })
+      .catch(() => { if (active) setAccountSummary(null); });
+    return () => { active = false; };
+  }, [effectiveSucursalId]);
 
   // HOTFIX (sesion de caja en Pedidos): al entrar directo a tab=pedidos,
   // useVentas solo carga el bootstrap de caja cuando activeTab==='caja', asi
@@ -1127,10 +1137,11 @@ export default function PedidosView({
       <div className="ventas-pedidos-section-tabs" role="tablist" aria-label="Secciones de Pedidos">
         <button type="button" role="tab" aria-selected={section === 'pedidos'}
           className={`ventas-pedidos-section-tabs__item${section === 'pedidos' ? ' is-active' : ''}`}
-          onClick={() => setSection('pedidos')}>Pedidos</button>
+          onClick={() => setSection('pedidos')}><i className="bi bi-clipboard2" aria-hidden="true" /> Pedidos</button>
         <button type="button" role="tab" aria-selected={section === 'cuentas'}
           className={`ventas-pedidos-section-tabs__item${section === 'cuentas' ? ' is-active' : ''}`}
-          onClick={() => setSection('cuentas')}>Cuentas abiertas</button>
+          onClick={() => setSection('cuentas')}><i className="bi bi-layers" aria-hidden="true" /> Cuentas abiertas
+          {accountSummary ? <span className="ventas-pedidos-section-tabs__count">{accountSummary.cuentas_abiertas}</span> : null}</button>
       </div>
       </div>
       {section === 'cuentas' ? <CuentasAbiertasView
@@ -1145,6 +1156,7 @@ export default function PedidosView({
         onOrderConfirmed={onAccountOrderConfirmed}
         onChargeConfirmed={onAccountChargeConfirmed}
         onPrepareChargePrint={onPrepareAccountChargePrint}
+        onSummaryChange={setAccountSummary}
       /> : null}
       {section === 'pedidos' ? (
       <section className="ventas-pedidos-board">

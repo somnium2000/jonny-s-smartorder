@@ -543,6 +543,39 @@
 .ventas-account-balance span:last-child { color: #a9430b; font-size: 1.06rem; font-weight: 800; }
 .cuenta-consumo-banner label { display: grid; gap: 2px; font-weight: 700; }
 .cuenta-consumo-banner input { width: 160px; min-height: 38px; border: 1px solid #b68c54; border-radius: 8px; padding: 5px 8px; }
+
+/* El listado usa toda la altura restante; total y acción permanecen al pie. */
+.ventas-caja-page .ventas-cart-panel .ventas-create-modal__cart { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.ventas-caja-page .ventas-cart-panel .ventas-create-modal__cart-list { flex: 1 1 auto; min-height: 0; max-height: none; gap: 5px; overflow-y: auto; }
+.ventas-caja-page .ventas-cart-panel .ventas-cart__item { padding: 7px 9px; }
+.ventas-caja-page .ventas-cart-panel .ventas-cart__item-body { display: grid; grid-template-columns: 112px minmax(0,1fr); gap: 2px 5px; }
+.ventas-caja-page .ventas-cart-panel .ventas-cart__item-title-row { display: flex; align-items: baseline; gap: 6px; }
+.ventas-caja-page .ventas-cart-panel .ventas-cart__item-title-row,
+.ventas-caja-page .ventas-cart-panel .ventas-cart__selection-summary,
+.ventas-caja-page .ventas-cart-panel .ventas-cart__required,
+.ventas-caja-page .ventas-cart-panel .ventas-cart__stock,
+.ventas-caja-page .ventas-cart-panel .ventas-cart__delivery-timing { grid-column: 1 / -1; }
+.ventas-caja-page .ventas-cart-panel .ventas-cart__item-name { flex: 1; font-weight: 800; font-size: 1rem; }
+.ventas-caja-page .ventas-cart-panel .ventas-cart__item-title-row .ventas-create-modal__line-total { margin-left: auto; white-space: nowrap; font-size: 1.05rem; color: #b8430a; }
+.ventas-caja-page .ventas-cart-panel .ventas-cart__item-row { grid-column: 1; justify-content: space-between; align-self: start; margin: 0; }
+.ventas-caja-page .ventas-cart-panel .ventas-create-modal__qty-control button { width: 23px; min-width: 23px; }
+.ventas-caja-page .ventas-cart-panel .ventas-create-modal__qty-control input { width: 30px; min-width: 30px; }
+.ventas-caja-page .ventas-cart-panel .ventas-create-modal__remove-btn { width: 23px; min-width: 23px; }
+.ventas-caja-page .ventas-cart-panel .ventas-cart__kitchen-note { grid-column: 2; align-self: start; margin: 0; gap: 2px; }
+.ventas-caja-page .ventas-cart-panel .ventas-cart__delivery-timing { margin: 1px 0; font-size: .76rem; }
+.ventas-caja-page .ventas-cart-panel .ventas-cart__line-actions-row { gap: 4px; }
+.ventas-caja-page .ventas-cart-panel .ventas-cart__action-btn,
+.ventas-caja-page .ventas-cart-panel .ventas-cart__kitchen-note-toggle { min-height: 28px; padding: 2px 6px; font-size: .76rem; }
+.ventas-caja-page .ventas-cart-panel .ventas-cart__selection-summary { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #775b4a; font-size: .76rem; }
+.ventas-caja-page .ventas-cart-panel .ventas-cart__required { display: block; color: #ac450d; font-size: .78rem; font-weight: 800; }
+.ventas-caja-page .ventas-cart-panel .ventas-cart__extras-summary { margin: 0; color: #775b4a; }
+.ventas-caja-page .ventas-cart-panel .ventas-create-modal__totals { flex: 0 0 auto; padding-top: 5px; }
+.ventas-caja-page .ventas-cart-panel .ventas-cart__summary-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 28px; margin-bottom: 5px; border: 0; background: transparent; color: #713b21; font-size: .82rem; font-weight: 700; }
+.ventas-caja-page .ventas-cart-panel .ventas-cart__breakdown { display: grid; gap: 2px; }
+@media (max-width: 600px) {
+  .ventas-caja-page .ventas-cart-panel .ventas-cart__item-body { display: flex; }
+  .ventas-caja-page .ventas-cart-panel .ventas-cart__kitchen-note { margin-top: 2px; }
+}
 @media (min-width: 992px) and (max-width: 1450px) {
   .ventas-caja-page .ventas-catalog-grid,
   .ventas-caja-page .ventas-create-modal__products { grid-template-columns: repeat(3, minmax(0, 1fr)); }

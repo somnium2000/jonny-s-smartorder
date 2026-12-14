@@ -44,6 +44,7 @@ export default function VentaComposerSummary({
   const [quantityDrafts, setQuantityDrafts] = useState({});
   const [quantityValidationMessage, setQuantityValidationMessage] = useState('');
   const [pendingQuantityConfirm, setPendingQuantityConfirm] = useState(null);
+  const [summaryOpen, setSummaryOpen] = useState(false);
   const isStandaloneExtraLine = (line) => String(line?.kind || '').toUpperCase() === 'ITEM';
   const hasPreparations = (Array.isArray(composer.cart) ? composer.cart : [])
     .some((line) => ['RECETA', 'ITEM'].includes(String(line?.kind || '').toUpperCase()));
@@ -193,26 +194,19 @@ export default function VentaComposerSummary({
                   <div className="ventas-cart__item-body">
                     <div className="ventas-cart__item-title-row">
                       <div className="ventas-cart__item-name">{line.nombre_item}</div>
+                      <strong className="ventas-create-modal__line-total">{lineTotal}</strong>
                       {discountPercent > 0 ? (
                         <span className="ventas-cart__discount-chip">-{discountPercent}%</span>
                       ) : null}
-                      {hasKitchenNote ? <span className="ventas-cart__note-badge">Con observacion</span> : null}
                     </div>
-                    {isSimpleProduct || isStandaloneExtra ? (
-                      <small className="ventas-cart__stock">
-                        {isStandaloneExtra && standaloneExtraMax <= 0
-                          ? 'Stock bajo'
-                          : `Disponible: ${Number(isStandaloneExtra ? standaloneExtraMax : (line.stock_disponible ?? 0))}`}
-                      </small>
-                    ) : isRecipe ? (
-                      <small className="ventas-cart__stock">
-                        {line.complementos_requiere ? buildComplementSummaryLabel(line, composer) : 'Preparacion en cocina'}
-                      </small>
-                    ) : (
-                      <small className="ventas-cart__stock">
-                        {line.complementos_requiere ? buildComplementSummaryLabel(line, composer) : 'Cocina'}
-                      </small>
-                    )}
+                    {isStandaloneExtra && standaloneExtraMax <= 0 ? <small className="ventas-cart__stock">Stock bajo</small> : null}
+                    {isComplementIncomplete ? <small className="ventas-cart__required" role="status">
+                      <i className="bi bi-exclamation-circle" aria-hidden="true" /> Selecciona complementos obligatorios · {buildComplementSummaryLabel(line, composer)}
+                    </small> : null}
+                    {Array.isArray(line.complementos) && line.complementos.length > 0 ? <small className="ventas-cart__selection-summary">
+                      Salsas: {line.complementos.map((entry) => entry.nombre || 'Complemento').join(', ')}
+                    </small> : null}
+                    {hasKitchenNote ? <small className="ventas-cart__selection-summary">Obs: {line.observacion}</small> : null}
 
                     {isSimpleProduct && hasPreparations ? (
                       <label className="ventas-cart__delivery-timing">
@@ -228,7 +222,7 @@ export default function VentaComposerSummary({
                             );
                           }}
                         />
-                        <span>Entregar junto con la comida</span>
+                        <span>Con la comida</span>
                       </label>
                     ) : null}
 
@@ -286,7 +280,6 @@ export default function VentaComposerSummary({
                           </button>
                         </div>
                       ) : null}
-                      <strong className="ventas-create-modal__line-total">{lineTotal}</strong>
                       <button
                         type="button"
                         className="ventas-create-modal__remove-btn"
@@ -329,7 +322,7 @@ export default function VentaComposerSummary({
                             disabled={isStandaloneExtra}
                           >
                             <i className="bi bi-plus-square-dotted" aria-hidden="true" />
-                            <span>Extra +{extrasCount > 0 ? ` · ${extrasCount}` : ''}</span>
+                            <span>Extras{extrasCount > 0 ? ` · ${extrasCount}` : ''}</span>
                           </button>
                           <button
                             type="button"
@@ -367,10 +360,9 @@ export default function VentaComposerSummary({
                           <div className="ventas-cart__extras-summary">
                             {normalizeExtras(line.extras).map((extra) => (
                               <small key={extra.id_extra}>
-                                {extra.nombre}: {extra.cantidad} por orden - {extra.cantidad * quantity} en total
+                                {extra.nombre} × {extra.cantidad} por orden
                               </small>
                             ))}
-                            <small>Extras por orden: {composer.formatCurrency(extrasPerOrderSubtotal)}</small>
                           </div>
                         ) : null}
                       </div>
@@ -385,6 +377,12 @@ export default function VentaComposerSummary({
       </section>
 
       <footer className="ventas-create-modal__totals">
+        {!checkoutOpen ? <button type="button" className="ventas-cart__summary-toggle" aria-expanded={summaryOpen}
+          onClick={() => setSummaryOpen((current) => !current)}>
+          <span><i className="bi bi-receipt" aria-hidden="true" /> Resumen</span>
+          <i className={`bi bi-chevron-${summaryOpen ? 'up' : 'down'}`} aria-hidden="true" />
+        </button> : null}
+        {(checkoutOpen || summaryOpen) ? <div className="ventas-cart__breakdown">
         {shouldShowExtrasBreakdown ? (
           <>
             <div className="ventas-totals__row ventas-totals__row--detail">
@@ -408,6 +406,7 @@ export default function VentaComposerSummary({
             <strong>{composer.formatCurrency(deliveryCost)}</strong>
           </div>
         ) : null}
+        </div> : null}
 
         <div className="ventas-totals__row is-total">
           <span>Total</span>
