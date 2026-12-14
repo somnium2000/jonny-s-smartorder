@@ -1,0 +1,385 @@
+import assert from 'node:assert/strict';
+import { mkdir, readFile, realpath } from 'node:fs/promises';
+import path from 'node:path';
+import process from 'node:process';
+import test from 'node:test';
+import { chromium, expect, webkit } from '@playwright/test';
+import { createServer } from 'vite';
+
+const widths = [320, 360, 390, 430, 600, 630, 768, 1024, 1280, 1440, 1920];
+const branchNames = ["Jonny's # 1", "Jonny's # 2"];
+const branches = branchNames.map((nombre_sucursal, index) => ({
+  id_sucursal: index === 0 ? 1 : 6,
+  nombre_sucursal,
+  isOpen: true
+}));
+const names = [
+  'Hamburguesas', 'Tacos mexicanos', 'Alitas y Tenders', 'Tacos de Birria', 'Hot Dogs',
+  'Jugos Naturales', 'Refrescos - Agua', 'Cervezas', 'Helados', 'Salsas', 'Extras especiales'
+];
+const items = names.map((name, index) => ({
+  id_detalle_menu: index + 11,
+  tipo_item: 'PRODUCTO',
+  id_item_base: index + 100,
+  nombre: 'Producto ' + name,
+  categoria: { nombre: name },
+  precio: { final: 20 },
+  disponibilidad: { available: true },
+  extras_opciones: [],
+  salsas_permitidas: []
+}));
+const heroTitles = [
+  'alitas-de-pollo-bbq',
+  'alitas-de-pollo-bbq-1024x683',
+  'alitas-de-pollo-fritas-con-salsa',
+  'alitas-chipotle'
+];
+
+const layout = (width, orientation) => ({
+  width,
+  height: orientation === 'vertical'
+    ? Math.max(620, Math.round(width * 1.4))
+    : Math.max(200, Math.round(width * 0.625))
+});
+
+const inside = async (element, viewport) => {
+  const rect = await element.boundingBox();
+  assert.ok(rect);
+  assert.ok(rect.x >= -1 && rect.x + rect.width <= viewport.width + 1, JSON.stringify(rect));
+  assert.ok(rect.y >= -1 && rect.y + rect.height <= viewport.height + 1, JSON.stringify(rect));
+  return rect;
+};
+
+const measure = (element) => element.evaluate((node) => {
+  const box = node.getBoundingClientRect();
+  return {
+    x: box.x, y: box.y, width: box.width, height: box.height,
+    scrollWidth: node.scrollWidth, clientWidth: node.clientWidth
+  };
+});
+
+const measureCategoryGrid = (categories) => categories.evaluate((grid) => {
+  const bounds = grid.getBoundingClientRect();
+  const cards = Array.from(grid.querySelectorAll('button'), (card) => {
+    const box = card.getBoundingClientRect();
+    const label = card.querySelector('span').getBoundingClientRect();
+    const chevron = card.querySelector('.bi-chevron-right').getBoundingClientRect();
+    const cardStyle = getComputedStyle(card);
+    return {
+      column: Math.round(box.left),
+      fits: box.left >= bounds.left && box.right <= bounds.right + 1 &&
+        label.right <= chevron.left + 1 && chevron.right <= box.right + 1 &&
+        label.top >= box.top && label.bottom <= box.bottom,
+      border: cardStyle.borderInlineStartWidth,
+      surface: cardStyle.backgroundColor
+    };
+  });
+  return {
+    cards,
+    columns: new Set(cards.map((card) => card.column)).size,
+    horizontalOverflow: grid.scrollWidth > grid.clientWidth ||
+      document.documentElement.scrollWidth > window.innerWidth
+  };
+});
+
+test('Navegación pública y carrusel', { timeout: 240_000 }, async (t) => {
+  const previous = process.env.VITE_API_URL;
+  process.env.VITE_API_URL = '';
+  t.after(() => {
+    if (previous === undefined) delete process.env.VITE_API_URL;
+    else process.env.VITE_API_URL = previous;
+  });
+
+  const vite = await createServer({
+    mode: 'test',
+    server: {
+      host: '127.0.0.1', port: 0, open: false, hmr: false,
+      fs: { allow: [process.cwd(), await realpath('node_modules')] }
+    }
+  });
+  t.after(() => vite.close());
+  await vite.listen();
+  const origin = 'http://127.0.0.1:' + vite.httpServer.address().port;
+  const evidence = process.env.LND_NAV_EVIDENCE;
+  const assetDir = process.env.LND_NAV_ORIGINALS;
+  if (evidence) await mkdir(evidence, { recursive: true });
+
+  const slides = assetDir
+    ? JSON.parse((await readFile(path.join(assetDir, 'slides.json'), 'utf8')).replace(/^\uFEFF/, ''))
+    : heroTitles.map((title, index) => ({ title, file: 'slide-' + index, id: index + 1 }));
+  assert.deepEqual(slides.map((slide) => slide.title), heroTitles);
+  const logo = await readFile(new URL('../../../assets/images/logo-sin-fondo.png', import.meta.url));
+
+  const open = async (browser, theme) => {
+    const context = await browser.newContext({
+      viewport: layout(390, 'vertical'), reducedMotion: 'reduce', serviceWorkers: 'block'
+    });
+    const writes = [];
+    const browserErrors = [];
+    await context.routeWebSocket('**/*', (socket) => socket.close());
+    await context.addInitScript((mode) => localStorage.setItem('pm_menu_theme_v2', mode), theme);
+    await context.route('**/*', (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (request.method() !== 'GET') {
+        writes.push(url.pathname);
+        return route.abort();
+      }
+      if (url.origin !== origin) {
+        const font = ['fonts.googleapis.com', 'fonts.gstatic.com'].includes(url.hostname);
+        return evidence && font ? route.continue() : route.abort();
+      }
+      if (url.pathname === '/api/public-menu/sucursales') {
+        return route.fulfill({ json: { ok: true, data: branches } });
+      }
+      if (url.pathname === '/api/public-menu/carrusel-config') {
+        return route.fulfill({ json: { ok: true, data: {
+          customByBranch: { 0: slides.map((slide) => ({
+            id: slide.id, title: slide.title, imageUrl: origin + '/lnd-audit-carousel/' + slide.file
+          })) }
+        } } });
+      }
+      if (url.pathname.startsWith('/lnd-audit-carousel/')) {
+        const slide = slides.find((candidate) => url.pathname.endsWith('/' + candidate.file));
+        if (!slide) return route.abort();
+        if (assetDir) return route.fulfill({ path: path.join(assetDir, slide.file), contentType: 'image/webp' });
+        return route.fulfill({ body: logo, contentType: 'image/png' });
+      }
+      if (url.pathname === '/api/public-menu/catalogo') {
+        return route.fulfill({ json: { ok: true, data: {
+          menu: { id_menu: 101, id_menu_vigente: 1, id_sucursal: Number(url.searchParams.get('id_sucursal')) },
+          tipo_pedido: url.searchParams.get('tipo_pedido'),
+          stats: { total: items.length, disponibles: items.length, agotados: 0 },
+          items
+        } } });
+      }
+      if (/^\/(?:api|me|status|perfil)\b/.test(url.pathname)) {
+        return route.fulfill({ status: 404, json: {} });
+      }
+      return route.continue();
+    });
+
+    const page = await context.newPage();
+    page.on('pageerror', (error) => browserErrors.push(error.message));
+    await page.goto(origin + '/menu-publico/menu');
+    const entry = page.getByRole('dialog', { name: 'Seleccione la sucursal y modalidad' });
+    await entry.getByRole('button', { name: /Jonny's # 1/ }).click();
+    await entry.getByRole('button', { name: /Comer en restaurante/ }).click();
+    await entry.getByRole('button', { name: 'Continuar', exact: true }).click();
+
+    const header = page.locator('.pm-landing-nav');
+    const categories = header.getByRole('navigation', { name: 'Categorias del menu' });
+    const menu = header.getByRole('button', { name: 'Menú', exact: true });
+    const branch = header.getByRole('button', { name: /^Sucursal:/ });
+    const order = header.getByRole('button', { name: /^Tipo de pedido:/ });
+    const hero = page.getByRole('region', { name: 'Destacados del menu' });
+    await expect(hero.getByRole('tab')).toHaveCount(4);
+    return { context, page, header, categories, menu, branch, order, hero, writes, browserErrors };
+  };
+
+  for (const [browserName, engine, options] of [
+    ['Chromium', chromium, { channel: 'chrome' }],
+    ['WebKit', webkit, {}]
+  ]) {
+    const browser = await engine.launch(options);
+    try {
+      for (const theme of ['light', 'dark']) {
+        await t.test(browserName + ' ' + theme + ': cuadrícula de categorías', async () => {
+          const { context, page, header, categories, menu, writes, browserErrors } = await open(browser, theme);
+          try {
+            const close = header.getByRole('button', { name: 'Cerrar menú', exact: true });
+            const evidenceWidths = [390, 600, 768, 1440];
+            const sizes = [
+              [320, 200, 2], [390, 844, 2], [460, 620, 2], [461, 620, 3],
+              [600, 375, 3], [767, 480, 3], [768, 1024, 4], [1100, 690, 4],
+              [1101, 690, 5], [1440, 900, 5], [1920, 1080, 5]
+            ];
+            const category = categories.getByRole('button', { name: /Extras especiales/i });
+            await menu.click();
+            await category.click();
+            await expect(page.getByRole('heading', { name: 'Producto Extras especiales', exact: true })).toBeAttached();
+            await page.evaluate(() => window.scrollTo(0, 0));
+
+            for (const [width, height, columns] of sizes) {
+              const viewport = { width, height };
+              await page.setViewportSize(viewport);
+              await menu.click();
+              await expect(menu).toHaveAttribute('aria-expanded', 'true');
+              await expect(close).toBeFocused();
+              await expect(header.getByRole('heading', { name: 'Elige una categoría' })).toBeVisible();
+              await expect(categories.getByRole('button')).toHaveCount(names.length);
+              const grid = await inside(categories, viewport);
+              const trigger = await inside(menu, viewport);
+              assert.ok(grid.y >= trigger.y + trigger.height);
+              const measured = await measureCategoryGrid(categories);
+              assert.equal(measured.columns, columns, JSON.stringify(viewport));
+              assert.equal(measured.horizontalOverflow, false, JSON.stringify(viewport));
+              assert.ok(measured.cards.every((card) => card.fits && card.border === '1px'), JSON.stringify(viewport));
+              const selected = categories.getByRole('button', { pressed: true });
+              await expect(selected).toHaveCount(1);
+              await expect(category).toHaveAttribute('aria-pressed', 'true');
+              const selectedSurface = await selected.evaluate((card) => getComputedStyle(card).backgroundColor);
+              assert.ok(measured.cards.some((card) => card.surface !== selectedSurface));
+              if (evidence && evidenceWidths.includes(width)) {
+                await page.evaluate(() => document.fonts.ready);
+                await page.screenshot({
+                  path: path.join(evidence, [browserName, theme, width, 'categorias'].join('-') + '.png')
+                });
+              }
+              await close.click();
+              await expect(categories).toHaveCount(0);
+              await expect(menu).toBeFocused();
+            }
+
+            await page.setViewportSize({ width: 390, height: 844 });
+            await menu.click();
+            await page.keyboard.press('Escape');
+            await expect(categories).toHaveCount(0);
+            await expect(menu).toBeFocused();
+            assert.deepEqual(writes, []);
+            assert.deepEqual(browserErrors, []);
+          } finally {
+            await context.close();
+          }
+        });
+
+        await t.test(browserName + ' ' + theme + ': geometría y navegación responsivas', async () => {
+          const { context, page, header, categories, menu, branch, order, hero, writes, browserErrors } =
+            await open(browser, theme);
+          try {
+            for (const orientation of ['vertical', 'horizontal']) {
+              for (const width of widths) {
+                const viewport = layout(width, orientation);
+                await page.setViewportSize(viewport);
+
+                const headerBounds = await inside(header, viewport);
+                const primary = await measure(header.getByRole('navigation', { name: 'Navegación del menú público' }));
+                const contextRow = await measure(header.getByRole('group', { name: 'Contexto del pedido' }));
+                if (width >= 600) {
+                  assert.ok(Math.abs(primary.y + primary.height / 2 - contextRow.y - contextRow.height / 2) < 2);
+                  assert.ok(primary.x + primary.width <= contextRow.x);
+                } else {
+                  assert.ok(primary.y + primary.height <= contextRow.y);
+                }
+                assert.ok(contextRow.x + contextRow.width <= headerBounds.x + headerBounds.width + 1);
+                if (width >= 600) {
+                  const labelLines = await header.locator('.pm-landing-nav__context button > span').evaluateAll((labels) =>
+                    labels.map((label) => {
+                      const range = document.createRange();
+                      range.selectNodeContents(label);
+                      return { text: label.textContent, lines: range.getClientRects().length };
+                    })
+                  );
+                  assert.ok(labelLines.every(({ lines }) => lines === 1), JSON.stringify({ width, labelLines }));
+                }
+
+                const buttons = await header.getByRole('button').all();
+                assert.equal(buttons.length, 7);
+                for (const button of buttons) {
+                  await inside(button, viewport);
+                  const size = await measure(button);
+                  assert.ok(size.scrollWidth <= size.clientWidth + 1, JSON.stringify(size));
+                }
+
+                await menu.click();
+                await expect(menu).toHaveAttribute('aria-expanded', 'true');
+                const close = header.getByRole('button', { name: 'Cerrar menú', exact: true });
+                await inside(close, viewport);
+                await inside(categories, viewport);
+                const columns = await categories.getByRole('button').evaluateAll((entries) =>
+                  entries.map((entry) => Math.round(entry.getBoundingClientRect().x))
+                );
+                assert.equal(new Set(columns).size, 2 + [461, 768, 1101].filter((breakpoint) => width >= breakpoint).length);
+                await expect(categories.getByRole('button', { name: /Extras especiales/i })).toBeAttached();
+                if (evidence && orientation === 'horizontal' && [600, 768, 1280].includes(width)) {
+                  await page.screenshot({ path: path.join(evidence, [browserName, theme, width, 'menu'].join('-') + '.png') });
+                }
+                await close.click();
+                await expect(categories).toHaveCount(0);
+                await expect(menu).toBeFocused();
+
+                await branch.click();
+                const branchPanel = header.getByRole('group', { name: 'Sucursales disponibles' });
+                const anchorBranch = await inside(branch, viewport);
+                const popBranch = await inside(branchPanel, viewport);
+                assert.ok(popBranch.y >= anchorBranch.y + anchorBranch.height - 1);
+                assert.ok(Math.abs(popBranch.x - anchorBranch.x) < 2);
+                if (evidence && orientation === 'horizontal' && width === 630) {
+                  await page.screenshot({ path: path.join(evidence, [browserName, theme, width, 'sucursal'].join('-') + '.png') });
+                }
+
+                await order.click();
+                await expect(branchPanel).toHaveCount(0);
+                const orderPanel = header.getByRole('group', { name: 'Tipos de pedido' });
+                const anchorOrder = await inside(order, viewport);
+                const popOrder = await inside(orderPanel, viewport);
+                assert.ok(popOrder.y >= anchorOrder.y + anchorOrder.height - 1);
+                assert.ok(Math.abs(popOrder.x + popOrder.width - anchorOrder.x - anchorOrder.width) < 2);
+                if (evidence && orientation === 'horizontal' && width === 600) {
+                  await page.screenshot({ path: path.join(evidence, [browserName, theme, width, 'modalidad'].join('-') + '.png') });
+                }
+                await page.keyboard.press('Escape');
+                await expect(orderPanel).toHaveCount(0);
+                await expect(order).toBeFocused();
+
+                if (evidence && ((orientation === 'vertical' && width === 320) ||
+                    (orientation === 'horizontal' && [600, 630, 1280, 1920].includes(width)))) {
+                  await page.screenshot({ path: path.join(evidence, [browserName, theme, width, 'inicio'].join('-') + '.png') });
+                }
+              }
+            }
+
+            await page.setViewportSize(layout(390, 'vertical'));
+            for (const [index, title] of heroTitles.entries()) {
+              const indicator = hero.getByRole('tab', { name: 'Ir a imagen ' + (index + 1), exact: true });
+              const target = await indicator.boundingBox();
+              assert.ok(target.width >= 24 && target.height >= 24);
+              await indicator.click();
+              await expect(indicator).toHaveAttribute('aria-selected', 'true');
+              await expect.poll(() => hero.getByRole('img', { name: title, exact: true })
+                .evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
+            }
+
+            await menu.click();
+            await categories.getByRole('button', { name: /Extras especiales/i }).click();
+            await expect(categories).toHaveCount(0);
+            await expect(page.getByRole('heading', { name: 'Producto Extras especiales', exact: true })).toBeAttached();
+            await page.evaluate(() => window.scrollTo(0, 0));
+            await menu.click();
+            await expect(categories.getByRole('button', { name: /Extras especiales/i })).toHaveAttribute('aria-pressed', 'true');
+            await page.keyboard.press('Escape');
+
+            await branch.click();
+            await header.getByRole('group', { name: 'Sucursales disponibles' })
+              .getByRole('button', { name: branchNames[1], exact: true }).click();
+            await expect(branch).toHaveAccessibleName('Sucursal: ' + branchNames[1]);
+            await order.click();
+            await header.getByRole('group', { name: 'Tipos de pedido' })
+              .getByRole('button', { name: 'Retiro en local', exact: true }).click();
+            await expect(order).toHaveAccessibleName('Tipo de pedido: Retiro en local');
+            await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('public-menu-draft-v2'))))
+              .toMatchObject({ branchId: 6, orderType: 'pickup', payment: 'caja' });
+
+            const themeButton = header.getByRole('button', { name: /^Cambiar a modo / });
+            await themeButton.click();
+            await expect(page.locator('.pm-shell')).toHaveClass(new RegExp(theme === 'light' ? 'pm-theme-dark' : 'pm-theme-light'));
+            await header.getByRole('button', { name: 'Carrito', exact: true }).click();
+            await expect(page.locator('.pm-cart-sheet')).toBeVisible();
+            await page.getByRole('button', { name: 'Cerrar carrito' }).click();
+            await header.getByRole('button', { name: 'Inicio', exact: true }).click();
+            await expect(hero).toBeVisible();
+            await header.getByRole('button', { name: /Mi cuenta/ }).click();
+            await expect(page).toHaveURL(/\/auth\/login\?from=public-menu/);
+
+            assert.deepEqual(writes, []);
+            assert.deepEqual(browserErrors, []);
+          } finally {
+            await context.close();
+          }
+        });
+      }
+    } finally {
+      await browser.close();
+    }
+  }
+});

@@ -706,7 +706,7 @@ const CatalogScreen = () => {
         // Evita el "flash" inicial de solo Snacks/Helados mientras termina de cargar QA.
         return loading ? [...FALLBACK_TOP_NAV_CATEGORIES] : [];
       }
-      return visibleCategories.slice(0, 10);
+      return visibleCategories;
     },
     [categories, loading]
   );

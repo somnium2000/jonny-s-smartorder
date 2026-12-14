@@ -92,7 +92,7 @@ const setupPage = async (page, origin, { type = /Retiro en local/, branch = BRAN
 
 const selectCategory = async (page) => {
   const navigation = page.getByRole('navigation', { name: 'Categorias del menu' });
-  const toggle = page.getByRole('button', { name: 'Abrir categorias' });
+  const toggle = page.getByRole('button', { name: 'Menú', exact: true });
   await expect(navigation.or(toggle).first()).toBeVisible();
   if (await toggle.isVisible() && !await navigation.isVisible()) await toggle.click();
   await navigation.getByRole('button', { name: 'Snacks' }).click();
@@ -124,7 +124,7 @@ const openCart = async (page) => {
 
 const selectBranch = async (page, current, next) => {
   await page.getByRole('button', { name: 'Sucursal: ' + current }).click();
-  await page.getByRole('menu', { name: 'Sucursales disponibles' }).getByRole('button', { name: next }).click();
+  await page.getByRole('group', { name: 'Sucursales disponibles' }).getByRole('button', { name: next }).click();
   await expect(page.getByRole('button', { name: 'Sucursal: ' + next })).toBeVisible();
 };
 
@@ -582,7 +582,7 @@ test('Carrito público en navegador con StrictMode y API simulada', { timeout: 2
 
       api.catalog[1][0].precio.final = 72;
       await page.getByRole('button', { name: 'Tipo de pedido: Retiro en local' }).click();
-      await page.getByRole('menu', { name: 'Tipos de pedido' }).getByRole('button', { name: 'Delivery' }).click();
+      await page.getByRole('group', { name: 'Tipos de pedido' }).getByRole('button', { name: 'Delivery' }).click();
       await expect(page.getByRole('button', { name: 'Tipo de pedido: Delivery' })).toBeVisible();
       await expect.poll(async () => (await readDraft(page)).lines[0]?.precio_unitario).toBe(72);
       const delivery = await readDraft(page);
@@ -911,7 +911,7 @@ test('Carrito público en navegador con StrictMode y API simulada', { timeout: 2
     await expect(cart.getByText(SIMPLE)).toBeVisible();
     await cart.getByRole('button', { name: 'Cerrar carrito' }).click();
     await page.getByRole('button', { name: /usuario cliente/i }).click();
-    await page.getByRole('menuitem', { name: /cerrar sesion/i }).click();
+    await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Iniciar sesion' })).toBeVisible();
     const guestCart = await openCart(page);
     await expect(guestCart.getByText(SIMPLE)).toHaveCount(0);
@@ -949,7 +949,7 @@ test('Carrito público en navegador con StrictMode y API simulada', { timeout: 2
     await expect(page.getByText(/todavía no se confirma el registro/i)).toBeVisible();
     await cart.getByRole('button', { name: 'Cerrar carrito' }).click();
     await page.getByRole('button', { name: /usuario cliente/i }).click();
-    await page.getByRole('menuitem', { name: /cerrar sesion/i }).click();
+    await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Iniciar sesion' })).toBeVisible();
 
     const mockLogin = async (user) => {

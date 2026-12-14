@@ -414,10 +414,6 @@ body.modal-open {
     overflow: visible !important;
   }
 
-  .pm-shell:has(.pm-catalog-screen) .menu-content-container > .pm-catalog-screen {
-    padding-top: 3.95rem !important;
-  }
-
   .pm-catalog-screen > .pm-hero-section {
     margin-top: 0.12rem !important;
   }

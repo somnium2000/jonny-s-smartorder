@@ -1,29 +1,19 @@
-// PremiumNavCategories: navegacion horizontal de categorias (solo presentacion).
-// Props:
-// - categories: lista de categorias visibles en el header.
-// - selectedCategory: categoria activa actual.
-// - onSelectCategory: handler existente para filtrar categoria.
 import { formatPublicMenuCategoryLabel } from '../../utils/publicMenuCategoryLabels';
 
-const PremiumNavCategories = ({
-  categories = [],
-  selectedCategory = 'all',
-  onSelectCategory
-}) => (
-  <nav className="pm-premium-header__nav" aria-label="Categorias del menu">
-    {categories.map((category) => {
-      const isActive = selectedCategory === category;
-      return (
-        <button
-          key={`ph-cat-${category}`}
-          type="button"
-          className={`pm-premium-header__nav-item ${isActive ? 'is-active' : ''}`}
-          onClick={() => onSelectCategory?.(category)}
-        >
-          {formatPublicMenuCategoryLabel(category)}
-        </button>
-      );
-    })}
+const PremiumNavCategories = ({ categories = [], selectedCategory = 'all', onSelectCategory }) => (
+  <nav className="pm-landing-nav__category-list" aria-label="Categorias del menu">
+    {categories.map((category) => (
+      <button
+        key={category}
+        type="button"
+        className="pm-landing-nav__option pm-landing-nav__category-card"
+        aria-pressed={selectedCategory === category}
+        onClick={() => onSelectCategory?.(category)}
+      >
+        <span>{formatPublicMenuCategoryLabel(category)}</span>
+        <i className="bi bi-chevron-right" aria-hidden="true" />
+      </button>
+    ))}
   </nav>
 );
 
