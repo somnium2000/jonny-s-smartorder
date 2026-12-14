@@ -6,11 +6,12 @@ const PremiumNavCategories = ({ categories = [], selectedCategory = 'all', onSel
       <button
         key={category}
         type="button"
-        className="pm-landing-nav__option"
+        className="pm-landing-nav__option pm-landing-nav__category-card"
         aria-pressed={selectedCategory === category}
         onClick={() => onSelectCategory?.(category)}
       >
-        {formatPublicMenuCategoryLabel(category)}
+        <span>{formatPublicMenuCategoryLabel(category)}</span>
+        <i className="bi bi-chevron-right" aria-hidden="true" />
       </button>
     ))}
   </nav>

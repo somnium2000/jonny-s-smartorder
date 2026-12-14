@@ -78,15 +78,19 @@ const PremiumHeader = ({ categories = [], selectedCategory = 'all', onSelectCate
       {categoriesOpen ? (
         <div className="pm-landing-nav__categories" id="pm-landing-categories">
           <div className="pm-landing-nav__categories-header">
-            <strong>Categorías</strong>
+            <div>
+              <h2>Elige una categoría</h2>
+              <p>¿Qué deseas pedir?</p>
+            </div>
             <button
               ref={closeCategoriesRef}
               type="button"
               className="pm-landing-nav__close"
+              aria-label="Cerrar menú"
               onClick={() => closePanel(true)}
             >
               <i className="bi bi-x-lg" aria-hidden="true" />
-              <span>Cerrar menú</span>
+              <span aria-hidden="true">Cerrar</span>
             </button>
           </div>
           <PremiumNavCategories

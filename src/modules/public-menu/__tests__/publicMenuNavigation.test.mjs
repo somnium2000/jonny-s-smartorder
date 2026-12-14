@@ -58,6 +58,30 @@ const measure = (element) => element.evaluate((node) => {
   };
 });
 
+const measureCategoryGrid = (categories) => categories.evaluate((grid) => {
+  const bounds = grid.getBoundingClientRect();
+  const cards = Array.from(grid.querySelectorAll('button'), (card) => {
+    const box = card.getBoundingClientRect();
+    const label = card.querySelector('span').getBoundingClientRect();
+    const chevron = card.querySelector('.bi-chevron-right').getBoundingClientRect();
+    const cardStyle = getComputedStyle(card);
+    return {
+      column: Math.round(box.left),
+      fits: box.left >= bounds.left && box.right <= bounds.right + 1 &&
+        label.right <= chevron.left + 1 && chevron.right <= box.right + 1 &&
+        label.top >= box.top && label.bottom <= box.bottom,
+      border: cardStyle.borderInlineStartWidth,
+      surface: cardStyle.backgroundColor
+    };
+  });
+  return {
+    cards,
+    columns: new Set(cards.map((card) => card.column)).size,
+    horizontalOverflow: grid.scrollWidth > grid.clientWidth ||
+      document.documentElement.scrollWidth > window.innerWidth
+  };
+});
+
 test('Navegación pública y carrusel', { timeout: 240_000 }, async (t) => {
   const previous = process.env.VITE_API_URL;
   process.env.VITE_API_URL = '';
@@ -160,6 +184,65 @@ test('Navegación pública y carrusel', { timeout: 240_000 }, async (t) => {
     const browser = await engine.launch(options);
     try {
       for (const theme of ['light', 'dark']) {
+        await t.test(browserName + ' ' + theme + ': cuadrícula de categorías', async () => {
+          const { context, page, header, categories, menu, writes, browserErrors } = await open(browser, theme);
+          try {
+            const close = header.getByRole('button', { name: 'Cerrar menú', exact: true });
+            const evidenceWidths = [390, 600, 768, 1440];
+            const sizes = [
+              [320, 200, 2], [390, 844, 2], [460, 620, 2], [461, 620, 3],
+              [600, 375, 3], [767, 480, 3], [768, 1024, 4], [1100, 690, 4],
+              [1101, 690, 5], [1440, 900, 5], [1920, 1080, 5]
+            ];
+            const category = categories.getByRole('button', { name: /Extras especiales/i });
+            await menu.click();
+            await category.click();
+            await expect(page.getByRole('heading', { name: 'Producto Extras especiales', exact: true })).toBeAttached();
+            await page.evaluate(() => window.scrollTo(0, 0));
+
+            for (const [width, height, columns] of sizes) {
+              const viewport = { width, height };
+              await page.setViewportSize(viewport);
+              await menu.click();
+              await expect(menu).toHaveAttribute('aria-expanded', 'true');
+              await expect(close).toBeFocused();
+              await expect(header.getByRole('heading', { name: 'Elige una categoría' })).toBeVisible();
+              await expect(categories.getByRole('button')).toHaveCount(names.length);
+              const grid = await inside(categories, viewport);
+              const trigger = await inside(menu, viewport);
+              assert.ok(grid.y >= trigger.y + trigger.height);
+              const measured = await measureCategoryGrid(categories);
+              assert.equal(measured.columns, columns, JSON.stringify(viewport));
+              assert.equal(measured.horizontalOverflow, false, JSON.stringify(viewport));
+              assert.ok(measured.cards.every((card) => card.fits && card.border === '1px'), JSON.stringify(viewport));
+              const selected = categories.getByRole('button', { pressed: true });
+              await expect(selected).toHaveCount(1);
+              await expect(category).toHaveAttribute('aria-pressed', 'true');
+              const selectedSurface = await selected.evaluate((card) => getComputedStyle(card).backgroundColor);
+              assert.ok(measured.cards.some((card) => card.surface !== selectedSurface));
+              if (evidence && evidenceWidths.includes(width)) {
+                await page.evaluate(() => document.fonts.ready);
+                await page.screenshot({
+                  path: path.join(evidence, [browserName, theme, width, 'categorias'].join('-') + '.png')
+                });
+              }
+              await close.click();
+              await expect(categories).toHaveCount(0);
+              await expect(menu).toBeFocused();
+            }
+
+            await page.setViewportSize({ width: 390, height: 844 });
+            await menu.click();
+            await page.keyboard.press('Escape');
+            await expect(categories).toHaveCount(0);
+            await expect(menu).toBeFocused();
+            assert.deepEqual(writes, []);
+            assert.deepEqual(browserErrors, []);
+          } finally {
+            await context.close();
+          }
+        });
+
         await t.test(browserName + ' ' + theme + ': geometría y navegación responsivas', async () => {
           const { context, page, header, categories, menu, branch, order, hero, writes, browserErrors } =
             await open(browser, theme);
@@ -206,7 +289,7 @@ test('Navegación pública y carrusel', { timeout: 240_000 }, async (t) => {
                 const columns = await categories.getByRole('button').evaluateAll((entries) =>
                   entries.map((entry) => Math.round(entry.getBoundingClientRect().x))
                 );
-                assert.equal(new Set(columns).size, 1);
+                assert.equal(new Set(columns).size, 2 + [461, 768, 1101].filter((breakpoint) => width >= breakpoint).length);
                 await expect(categories.getByRole('button', { name: /Extras especiales/i })).toBeAttached();
                 if (evidence && orientation === 'horizontal' && [600, 768, 1280].includes(width)) {
                   await page.screenshot({ path: path.join(evidence, [browserName, theme, width, 'menu'].join('-') + '.png') });
