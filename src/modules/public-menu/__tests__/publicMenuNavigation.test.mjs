@@ -37,6 +37,28 @@ const paginatedItems = [
   })),
   { ...items[1], nombre: 'Hamburguesa fuera de categoría' }
 ];
+const customizableItem = {
+  ...items[2],
+  nombre: 'Tenders unidad',
+  descripcion: 'Tenders de pollo con papas sazonadas.',
+  precio: { final: 18 },
+  extras_opciones: [{ id_extra: 'ranch', codigo: 'RANCH', nombre: 'Extra Ranch', precio_adicional: 10 }],
+  salsas_permitidas: [
+    { id_salsa: 11, nombre: 'Búfalo', orden: 1, disponible: true },
+    { id_salsa: 12, nombre: 'Chipotle con BBQ', orden: 2, disponible: true },
+    { id_salsa: 13, nombre: 'Cajún', orden: 3, disponible: false }
+  ],
+  salsas_requiere_seleccion: true,
+  salsas_componentes: [{
+    id_receta: 101,
+    unidades_base: 6,
+    multiplicador: 1,
+    reglas: [
+      { min_unidades: 1, max_unidades: 6, salsas_requeridas: 1 },
+      { min_unidades: 7, max_unidades: null, salsas_requeridas: 2 }
+    ]
+  }]
+};
 const heroTitles = [
   'alitas-de-pollo-bbq',
   'alitas-de-pollo-bbq-1024x683',
@@ -193,6 +215,135 @@ test('Navegación pública y carrusel', { timeout: 240_000 }, async (t) => {
     const browser = await engine.launch(options);
     try {
       for (const theme of ['light', 'dark']) {
+        await t.test(browserName + ' ' + theme + ': personalización de producto', async () => {
+          const product = { ...customizableItem, imagen_url: origin + '/lnd-audit-carousel/' + slides[0].file };
+          const { context, page, categories, menu, header, writes, browserErrors } = await open(browser, theme, [product]);
+          try {
+            await menu.click();
+            await categories.getByRole('button', { name: 'Alitas y Tenders', exact: true }).click();
+            const trigger = page.locator('.pm-menu-product-card').getByRole('button', { name: 'Ordenar' });
+            await trigger.click();
+            const dialog = page.getByRole('dialog', { name: 'Tenders unidad' });
+            const title = dialog.getByRole('heading', { name: 'Tenders unidad' });
+            const close = dialog.getByRole('button', { name: 'Cerrar detalle' });
+            const body = dialog.getByRole('region', { name: 'Opciones de personalización' });
+            const footer = dialog.locator('.pm-detail-sheet__footer');
+            const add = footer.getByRole('button', { name: 'Agregar al carrito' });
+            const total = footer.locator('strong');
+            const photo = dialog.getByRole('img', { name: 'Tenders unidad' });
+            await expect(title).toBeFocused();
+            await expect(dialog).toHaveCSS('background-color', theme === 'light' ? 'rgb(255, 253, 249)' : 'rgb(32, 22, 15)');
+            await expect(add).toHaveCSS('color', theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(38, 20, 6)');
+            await expect(photo).toBeVisible();
+            await expect.poll(() => photo.evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
+            await expect(body.getByText(product.descripcion, { exact: true })).toBeVisible();
+            await expect(body.locator('.pm-detail-sheet__price-value')).toContainText('18.00');
+            await page.keyboard.press('Shift+Tab');
+            await expect(add).toBeFocused();
+            await page.keyboard.press('Tab');
+            await expect(close).toBeFocused();
+            const focusEscaped = await header.getByRole('button', { name: 'Inicio', exact: true }).evaluate((button) => {
+              button.focus();
+              return button.ownerDocument.activeElement === button;
+            });
+            assert.equal(focusEscaped, false);
+            await expect(close).toBeFocused();
+            await page.keyboard.press('Escape');
+            await expect(dialog).toHaveCount(0);
+            await expect(trigger).toBeFocused();
+
+            await trigger.click();
+            await expect(dialog).toBeVisible();
+            await page.mouse.click(2, 2);
+            await expect(dialog).toHaveCount(0);
+            await expect(trigger).toBeFocused();
+
+            await trigger.click();
+            const extra = dialog.getByRole('button', { name: /Extra Ranch/ });
+            await extra.click();
+            await expect(extra).toHaveAttribute('aria-pressed', 'true');
+            await dialog.getByRole('button', { name: 'Aumentar cantidad' }).click();
+            await expect(total).toContainText('56.00');
+            await add.click();
+            await expect(body.getByRole('alert')).toContainText('exactamente 2');
+            await expect(dialog.getByRole('button', { name: 'Agregar salsa Cajún' })).toBeDisabled();
+            await dialog.getByRole('button', { name: 'Agregar salsa Búfalo' }).click();
+            await dialog.getByRole('button', { name: 'Agregar salsa Chipotle con BBQ' }).click();
+            await expect(dialog.getByRole('button', { name: 'Agregar salsa Búfalo' })).toBeDisabled();
+            const note = dialog.getByRole('textbox', { name: 'Nota para cocina' });
+            await note.fill('Sin cebolla');
+
+            for (const orientation of ['vertical', 'horizontal']) {
+              for (const width of widths) {
+                const viewport = layout(width, orientation);
+                await page.setViewportSize(viewport);
+                await body.evaluate((element) => { element.scrollTop = 0; });
+                const bounds = await inside(dialog, viewport);
+                assert.ok(Math.abs(bounds.x + bounds.width / 2 - viewport.width / 2) <= 1);
+                if (width >= 768 || viewport.height <= 450) {
+                  assert.ok(Math.abs(bounds.y + bounds.height / 2 - viewport.height / 2) <= 1);
+                } else {
+                  assert.ok(Math.abs(viewport.height - bounds.y - bounds.height - 8) <= 1);
+                }
+                const cta = await inside(add, viewport);
+                await inside(close, viewport);
+                await inside(total, viewport);
+                assert.ok(cta.x >= bounds.x && cta.x + cta.width <= bounds.x + bounds.width + 1);
+                assert.ok(await add.evaluate((button) => {
+                  const { x, y, width, height } = button.getBoundingClientRect();
+                  return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+                }));
+                const scroll = await body.evaluate((element) => {
+                  const pageScroll = window.scrollY;
+                  element.scrollTop = element.scrollHeight;
+                  return {
+                    overflowing: element.scrollHeight > element.clientHeight,
+                    top: element.scrollTop,
+                    horizontal: element.scrollWidth > element.clientWidth,
+                    pageScrollUnchanged: pageScroll === window.scrollY
+                  };
+                });
+                assert.equal(scroll.horizontal, false, JSON.stringify(viewport));
+                assert.equal(scroll.pageScrollUnchanged, true);
+                if (scroll.overflowing) assert.ok(scroll.top > 0, JSON.stringify(viewport));
+                assert.deepEqual(await add.boundingBox(), cta);
+                if (evidence && [320, 390, 768, 1440].includes(width)) {
+                  if (orientation === 'vertical') await body.evaluate((element) => { element.scrollTop = 0; });
+                  await page.evaluate(() => document.fonts.ready);
+                  await page.screenshot({
+                    path: path.join(evidence, [browserName, theme, width, orientation, 'personalizacion'].join('-') + '.png')
+                  });
+                }
+              }
+            }
+
+            await page.setViewportSize(layout(390, 'vertical'));
+            await expect(note).toHaveValue('Sin cebolla');
+            await add.click();
+            await expect(dialog).toHaveCount(0);
+            await expect(trigger).toBeFocused();
+            const openCart = async () => {
+              await header.getByRole('button', { name: /^Carrito/ }).click();
+              return page.getByRole('dialog', { name: 'Tu pedido' });
+            };
+            const cart = await openCart();
+            await expect(cart.getByText('Nota: Sin cebolla', { exact: true })).toBeVisible();
+            await expect(cart.getByText(/Extras: Extra Ranch/)).toBeVisible();
+            await expect(cart.getByText(/Salsas:.*Búfalo.*Chipotle con BBQ/)).toBeVisible();
+            await expect(cart.getByText(/56\.00/).first()).toBeVisible();
+            await page.reload();
+            const restored = await openCart();
+            await expect(restored.getByText(/Extras: Extra Ranch/)).toBeVisible();
+            await expect(restored.getByText(/Salsas:.*Búfalo.*Chipotle con BBQ/)).toBeVisible();
+            await expect(restored.getByText(/56\.00/).first()).toBeVisible();
+            await expect(restored.getByText('Nota: Sin cebolla', { exact: true })).toHaveCount(0);
+            assert.deepEqual(writes, []);
+            assert.deepEqual(browserErrors, []);
+          } finally {
+            await context.close();
+          }
+        });
+
         await t.test(browserName + ' ' + theme + ': catálogo y pedido', async () => {
           const { context, page, categories, menu, writes, browserErrors } = await open(browser, theme, paginatedItems);
           try {

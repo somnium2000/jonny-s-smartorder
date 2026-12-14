@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   calculateRequiredSauces,
   getItemAllowedSauces,
@@ -37,25 +37,34 @@ const normalizeText = (value) =>
 const sumSauceCount = (rawMap = {}) =>
   Object.values(rawMap).reduce((sum, value) => sum + Number(value || 0), 0);
 
-// Hoja de configuracion para items con extras/salsas y nota por producto.
-const ProductDetailSheet = ({ open, item, loading, error, onClose, onRetry, onAdd }) => {
+const isBackdropPointer = ({ target, currentTarget, clientX, clientY }) => {
+  if (target !== currentTarget) return false;
+  const { left, right, top, bottom } = currentTarget.getBoundingClientRect();
+  return clientX < left || clientX >= right || clientY < top || clientY >= bottom;
+};
+
+const ProductDetailDialog = ({ item, loading, error, onClose, onRetry, onAdd }) => {
   const [quantity, setQuantity] = useState(1);
   const [selectedExtraIds, setSelectedExtraIds] = useState([]);
   const [sauceCounts, setSauceCounts] = useState({});
-  const [isSauceSectionOpen, setIsSauceSectionOpen] = useState(false);
   const [lineNote, setLineNote] = useState('');
   const [validationError, setValidationError] = useState('');
+  const dialogRef = useRef(null);
+  const titleRef = useRef(null);
+  const validationRef = useRef(null);
   const backdropPressRef = useRef(false);
 
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    backdropPressRef.current = false;
+    dialog.showModal();
+    titleRef.current.focus({ preventScroll: true });
+    return () => dialog.close();
+  }, []);
+
   useEffect(() => {
-    if (!open) return;
-    setQuantity(1);
-    setSelectedExtraIds([]);
-    setSauceCounts({});
-    setIsSauceSectionOpen(false);
-    setLineNote('');
-    setValidationError('');
-  }, [open, item?.id_detalle_menu]);
+    if (validationError) validationRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [validationError]);
 
   const extraOptions = useMemo(() => getItemExtraOptions(item), [item]);
   const allowedSauces = useMemo(() => getItemAllowedSauces(item), [item]);
@@ -92,15 +101,27 @@ const ProductDetailSheet = ({ open, item, loading, error, onClose, onRetry, onAd
   const shouldShowWingOrderNotice = isWingsOrTendersItem(item);
 
   const handleBackdropClick = (event) => {
-    // Evita cierres accidentales cuando el click nace dentro del modal
-    // y por bubbling/touch llega al backdrop.
-    if (!backdropPressRef.current) return;
-    if (event.target !== event.currentTarget) return;
+    const shouldClose = backdropPressRef.current && isBackdropPointer(event);
     backdropPressRef.current = false;
-    onClose?.();
+    if (shouldClose) onClose?.();
   };
 
-  if (!open) return null;
+  const handleKeyDown = (event) => {
+    if (event.key !== 'Tab') return;
+    const dialog = event.currentTarget;
+    const controls = dialog.querySelectorAll('[tabindex="0"], button:not(:disabled), textarea:not(:disabled)');
+    const first = controls[0];
+    const last = controls[controls.length - 1];
+    const focused = dialog.ownerDocument.activeElement;
+
+    if (event.shiftKey && (focused === first || focused === titleRef.current)) {
+      event.preventDefault();
+      last?.focus();
+    } else if (!event.shiftKey && focused === last) {
+      event.preventDefault();
+      first?.focus();
+    }
+  };
 
   const toggleExtra = (extraId) => {
     setValidationError('');
@@ -180,43 +201,38 @@ const ProductDetailSheet = ({ open, item, loading, error, onClose, onRetry, onAd
   };
 
   return (
-    <div
-      className="pm-detail-sheet__backdrop"
-      role="presentation"
+    <dialog
+      ref={dialogRef}
+      className="pm-detail-sheet"
+      aria-labelledby="pm-detail-sheet-title"
+      onKeyDown={handleKeyDown}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose?.();
+      }}
       onPointerDown={(event) => {
-        backdropPressRef.current = event.target === event.currentTarget;
+        backdropPressRef.current = isBackdropPointer(event);
       }}
       onClick={handleBackdropClick}
     >
-      <section
-        className="pm-detail-sheet"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="pm-detail-sheet-title"
-        onPointerDownCapture={() => {
-          backdropPressRef.current = false;
-        }}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <header className="pm-detail-sheet__header">
-          <h2 id="pm-detail-sheet-title" className="pm-detail-sheet__title">
+      <header className="pm-detail-sheet__header">
+        <div>
+          <h2 id="pm-detail-sheet-title" ref={titleRef} tabIndex={-1} className="pm-detail-sheet__title">
             {item?.nombre || 'Configurar producto'}
           </h2>
+          <p>Personaliza tu pedido.</p>
+        </div>
 
-          <button
-            type="button"
-            className="pm-detail-sheet__close"
-            onClick={onClose}
-            aria-label="Cerrar detalle"
-          >
-            <i className="bi bi-x-lg" aria-hidden="true" />
-          </button>
-        </header>
+        <button type="button" className="pm-detail-sheet__close" onClick={onClose} aria-label="Cerrar detalle">
+          <i className="bi bi-x-lg" aria-hidden="true" />
+        </button>
+      </header>
 
-        {loading ? <p className="pm-detail-sheet__state">Cargando detalle...</p> : null}
+      <div className="pm-detail-sheet__body" role="region" aria-label="Opciones de personalización" tabIndex={0}>
+        {loading ? <p className="pm-detail-sheet__state" role="status">Cargando detalle...</p> : null}
 
         {!loading && error ? (
-          <div className="pm-detail-sheet__state pm-detail-sheet__state--error">
+          <div className="pm-detail-sheet__state pm-detail-sheet__state--error" role="alert">
             <p>{error}</p>
             {typeof onRetry === 'function' ? (
               <button type="button" className="btn btn-outline-dark btn-sm" onClick={onRetry}>
@@ -245,7 +261,7 @@ const ProductDetailSheet = ({ open, item, loading, error, onClose, onRetry, onAd
             <div className="pm-detail-sheet__price-wrap">
               <span className="pm-detail-sheet__price-label">Precio unitario</span>
               <strong className="pm-detail-sheet__price-value">
-                {item.precio.final === null || item.precio.final === undefined
+                {item.precio?.final === null || item.precio?.final === undefined
                   ? 'Precio pendiente'
                   : currencyFormatter.format(unitPrice)}
               </strong>
@@ -257,7 +273,7 @@ const ProductDetailSheet = ({ open, item, loading, error, onClose, onRetry, onAd
               </div>
             ) : null}
 
-            <section className="pm-detail-sheet__section">
+            <section className="pm-detail-sheet__section pm-detail-sheet__section--quantity">
               <div className="pm-detail-sheet__section-head">
                 <strong>Cantidad</strong>
               </div>
@@ -270,7 +286,7 @@ const ProductDetailSheet = ({ open, item, loading, error, onClose, onRetry, onAd
                 >
                   -
                 </button>
-                <span>{quantity}</span>
+                <span aria-live="polite">{quantity}</span>
                 <button
                   type="button"
                   onClick={() => setQuantity((current) => Math.max(1, current + 1))}
@@ -300,12 +316,12 @@ const ProductDetailSheet = ({ open, item, loading, error, onClose, onRetry, onAd
                         aria-pressed={isSelected}
                       >
                         <span className="pm-detail-sheet__option-main">
-                          <span className="pm-detail-sheet__option-check" aria-hidden="true">
-                            {isSelected ? <i className="bi bi-check-lg" /> : null}
+                          <span className="pm-detail-sheet__option-check" aria-hidden="true" />
+                          <span>
+                            {extra.nombre}
+                            <small>+ {currencyFormatter.format(extra.precio_adicional || 0)}</small>
                           </span>
-                          <span>{extra.nombre}</span>
                         </span>
-                        <strong>+{currencyFormatter.format(extra.precio_adicional || 0)}</strong>
                       </button>
                     );
                   })}
@@ -315,11 +331,21 @@ const ProductDetailSheet = ({ open, item, loading, error, onClose, onRetry, onAd
 
             {requiresSauceSelection ? (
               <section className="pm-detail-sheet__section">
+                <div className="pm-detail-sheet__section-head">
+                  <strong>Elige tu salsa</strong>
+                  <span>{requiredSauceCount > 0 ? 'Requerido' : 'Opcional'}</span>
+                </div>
+                <p className="pm-detail-sheet__hint">
+                  {requiredSauceCount > 0
+                    ? `Elige ${requiredSauceCount} opción${requiredSauceCount > 1 ? 'es' : ''}.`
+                    : 'Selecciona según la cantidad y disponibilidad.'}
+                </p>
                 {isSingleSauceSelection && popularSauce ? (
                   <button
                     type="button"
                     className="pm-detail-sheet__popular"
                     onClick={togglePopularSauce}
+                    aria-pressed={Number(sauceCounts?.[popularSauce.id_salsa] || 0) > 0}
                   >
                     <div className="pm-detail-sheet__popular-copy">
                       <strong>Personalizacion mas popular</strong>
@@ -334,144 +360,122 @@ const ProductDetailSheet = ({ open, item, loading, error, onClose, onRetry, onAd
                   </button>
                 ) : null}
 
-                <button
-                  type="button"
-                  className="pm-detail-sheet__sauce-toggle"
-                  onClick={() => setIsSauceSectionOpen((current) => !current)}
-                  aria-expanded={isSauceSectionOpen}
-                >
-                  <strong>Elegi tu salsa</strong>
-                  <span className="pm-detail-sheet__sauce-toggle-side">
-                    <span className="pm-detail-sheet__tag-required">
-                      {requiredSauceCount > 0 ? 'Requerido' : 'Opcional'}
-                    </span>
-                    <i
-                      className={`bi ${isSauceSectionOpen ? 'bi-chevron-up' : 'bi-chevron-down'}`}
-                      aria-hidden="true"
-                    />
-                  </span>
-                </button>
+                {allowedSauces.length > 0 ? (
+                  <div className="pm-detail-sheet__sauces">
+                    {allowedSauces.map((sauce) => {
+                      const sauceId = Number(sauce?.id_salsa || 0);
+                      const currentCount = Number(sauceCounts?.[sauceId] || 0);
+                      const isUnavailable = sauce?.disponible === false;
+                      const selected = currentCount > 0;
 
-                {isSauceSectionOpen ? (
-                  <>
-                    <p className="pm-detail-sheet__hint">
-                      {requiredSauceCount > 0
-                        ? `Elegi ${requiredSauceCount} opcion${requiredSauceCount > 1 ? 'es' : ''}.`
-                        : 'No requiere seleccion de salsa para esta cantidad.'}
-                    </p>
+                      if (isSingleSauceSelection) {
+                        return (
+                          <button
+                            key={sauceId}
+                            type="button"
+                            className={`pm-detail-sheet__sauce-choice ${selected ? 'is-selected' : ''}`}
+                            onClick={() => selectSingleSauce(sauceId)}
+                            disabled={isUnavailable}
+                            aria-pressed={selected}
+                          >
+                            <span>{sauce.nombre}</span>
+                            {isUnavailable ? (
+                              <strong className="pm-detail-sheet__sauce-unavailable">Agotado</strong>
+                            ) : (
+                              <span className={`pm-detail-sheet__radio ${selected ? 'is-on' : ''}`} aria-hidden="true" />
+                            )}
+                          </button>
+                        );
+                      }
 
-                    {allowedSauces.length > 0 ? (
-                      <div className="pm-detail-sheet__sauces">
-                        {allowedSauces.map((sauce) => {
-                          const sauceId = Number(sauce?.id_salsa || 0);
-                          const currentCount = Number(sauceCounts?.[sauceId] || 0);
-                          const isUnavailable = sauce?.disponible === false;
-                          const selected = currentCount > 0;
+                      return (
+                        <div key={sauceId} className="pm-detail-sheet__sauce-row">
+                          <div className="pm-detail-sheet__sauce-copy">
+                            <strong>{sauce.nombre}</strong>
+                            {isUnavailable ? (
+                              <small className="pm-detail-sheet__sauce-unavailable">Agotado</small>
+                            ) : null}
+                          </div>
 
-                          if (isSingleSauceSelection) {
-                            return (
-                              <button
-                                key={sauceId}
-                                type="button"
-                                className={`pm-detail-sheet__sauce-choice ${selected ? 'is-selected' : ''}`}
-                                onClick={() => selectSingleSauce(sauceId)}
-                                disabled={isUnavailable}
-                              >
-                                <span>{sauce.nombre}</span>
-                                {isUnavailable ? (
-                                  <strong className="pm-detail-sheet__sauce-unavailable">Agotado</strong>
-                                ) : (
-                                  <span className={`pm-detail-sheet__radio ${selected ? 'is-on' : ''}`} aria-hidden="true" />
-                                )}
-                              </button>
-                            );
-                          }
-
-                          return (
-                            <div key={sauceId} className="pm-detail-sheet__sauce-row">
-                              <div className="pm-detail-sheet__sauce-copy">
-                                <strong>{sauce.nombre}</strong>
-                                {isUnavailable ? (
-                                  <small className="pm-detail-sheet__sauce-unavailable">Agotado</small>
-                                ) : null}
-                              </div>
-
-                              <div className="pm-detail-sheet__qty pm-detail-sheet__qty--mini">
-                                <button
-                                  type="button"
-                                  onClick={() => changeSauceCount(sauceId, -1)}
-                                  disabled={currentCount <= 0 || isUnavailable}
-                                  aria-label={`Quitar salsa ${sauce.nombre}`}
-                                >
-                                  -
-                                </button>
-                                <span>{currentCount}</span>
-                                <button
-                                  type="button"
-                                  onClick={() => changeSauceCount(sauceId, 1)}
-                                  disabled={!canIncreaseSauce || isUnavailable}
-                                  aria-label={`Agregar salsa ${sauce.nombre}`}
-                                >
-                                  +
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <p className="pm-detail-sheet__hint">No hay salsas configuradas para este item.</p>
-                    )}
-                  </>
-                ) : null}
+                          <div className="pm-detail-sheet__qty pm-detail-sheet__qty--mini">
+                            <button
+                              type="button"
+                              onClick={() => changeSauceCount(sauceId, -1)}
+                              disabled={currentCount <= 0 || isUnavailable}
+                              aria-label={`Quitar salsa ${sauce.nombre}`}
+                            >
+                              -
+                            </button>
+                            <span aria-live="polite">{currentCount}</span>
+                            <button
+                              type="button"
+                              onClick={() => changeSauceCount(sauceId, 1)}
+                              disabled={!canIncreaseSauce || isUnavailable}
+                              aria-label={`Agregar salsa ${sauce.nombre}`}
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="pm-detail-sheet__hint">No hay salsas configuradas para este item.</p>
+                )}
               </section>
             ) : null}
 
             <section className="pm-detail-sheet__section">
               <div className="pm-detail-sheet__section-head">
-                <strong>Instrucciones para cocina</strong>
+                <label htmlFor="pm-detail-sheet-note">Nota para cocina</label>
                 <span>{normalizeNote(lineNote).length}/{MAX_LINE_NOTE_LENGTH}</span>
               </div>
               <p className="pm-detail-sheet__hint">
-                El restaurante intentara seguirlas cuando lo prepare.
+                El restaurante intentará seguirlas cuando lo prepare.
               </p>
               <textarea
+                id="pm-detail-sheet-note"
                 className="pm-detail-sheet__note-input"
                 value={lineNote}
                 onChange={(event) => setLineNote(normalizeNote(event.target.value))}
-                placeholder="Ej: sin cebolla, sin mayonesa, bien tostado"
+                placeholder="Ej. sin cebolla"
                 rows={3}
                 maxLength={MAX_LINE_NOTE_LENGTH}
               />
             </section>
 
             {validationError ? (
-              <div className="pm-detail-sheet__state pm-detail-sheet__state--error">
+              <div ref={validationRef} className="pm-detail-sheet__state pm-detail-sheet__state--error" role="alert">
                 <p>{validationError}</p>
               </div>
             ) : null}
-
-            <button
-              type="button"
-              className="btn btn-dark pm-detail-sheet__cta"
-              disabled={!item.disponibilidad.available}
-              aria-disabled={!item.disponibilidad.available}
-              onClick={handleAdd}
-            >
-              {item.disponibilidad.available ? (
-                <>
-                  <i className="bi bi-cart3" aria-hidden="true" />
-                  <span>Agregar al Carrito</span>
-                </>
-              ) : (
-                'No disponible para agregar'
-              )}
-            </button>
           </>
         ) : null}
-      </section>
-    </div>
+      </div>
+
+      {!loading && !error && item ? (
+        <footer className="pm-detail-sheet__footer">
+          <div className="pm-detail-sheet__total">
+            <span>Total</span>
+            <strong aria-live="polite">{currencyFormatter.format(subtotal)}</strong>
+          </div>
+          <button
+            type="button"
+            className="pm-detail-sheet__cta"
+            disabled={!item.disponibilidad.available}
+            onClick={handleAdd}
+          >
+            {item.disponibilidad.available ? 'Agregar al carrito' : 'No disponible para agregar'}
+          </button>
+        </footer>
+      ) : null}
+    </dialog>
   );
 };
+
+const ProductDetailSheet = ({ open, ...props }) => (
+  open ? <ProductDetailDialog key={props.item?.id_detalle_menu} {...props} /> : null
+);
 
 export default ProductDetailSheet;

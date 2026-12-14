@@ -156,22 +156,12 @@
   cursor: not-allowed !important;
 }
 
-.pm-shell:not(.pm-theme-light) .pm-detail-sheet__sauce-toggle,
-.pm-shell:not(.pm-theme-light) .pm-detail-sheet__popular,
-.pm-shell:not(.pm-theme-light) .pm-detail-sheet__option,
-.pm-shell:not(.pm-theme-light) .pm-detail-sheet__sauce-row,
-.pm-shell:not(.pm-theme-light) .pm-detail-sheet__note-input,
 .pm-shell:not(.pm-theme-light) .pm-cart-sheet__item {
   background: rgba(24, 15, 10, 0.96) !important;
   border-color: rgba(240, 200, 150, 0.26) !important;
   color: #fff8ed !important;
 }
 
-.pm-shell:not(.pm-theme-light) .pm-detail-sheet__sauce-toggle *,
-.pm-shell:not(.pm-theme-light) .pm-detail-sheet__popular *,
-.pm-shell:not(.pm-theme-light) .pm-detail-sheet__option *,
-.pm-shell:not(.pm-theme-light) .pm-detail-sheet__sauce-row *,
-.pm-shell:not(.pm-theme-light) .pm-detail-sheet__note-input::placeholder,
 .pm-shell:not(.pm-theme-light) .pm-cart-sheet__item-main strong,
 .pm-shell:not(.pm-theme-light) .pm-cart-sheet__item-main small,
 .pm-shell:not(.pm-theme-light) .pm-cart-sheet__line-meta,
@@ -180,25 +170,6 @@
   color: rgba(255, 248, 237, 0.82) !important;
 }
 
-.pm-shell:not(.pm-theme-light) .pm-detail-sheet__tag-required {
-  background: rgba(255, 248, 237, 0.12) !important;
-  color: #f0c896 !important;
-}
-
-.pm-shell:not(.pm-theme-light) .pm-detail-sheet__order-includes {
-  background: rgba(180, 95, 38, 0.2) !important;
-  border-color: rgba(240, 200, 150, 0.34) !important;
-  color: #fff1d8 !important;
-}
-
-.pm-shell:not(.pm-theme-light) .pm-detail-sheet__option.is-selected,
-.pm-shell:not(.pm-theme-light) .pm-detail-sheet__sauce-choice.is-selected {
-  background: rgba(180, 95, 38, 0.24) !important;
-  border-color: rgba(240, 200, 150, 0.46) !important;
-}
-
-.pm-shell:not(.pm-theme-light) .pm-detail-sheet__qty button,
-.pm-shell:not(.pm-theme-light) .pm-detail-sheet__switch,
 .pm-shell:not(.pm-theme-light) .pm-cart-sheet__qty button {
   background: rgba(255, 248, 237, 0.08) !important;
   border-color: rgba(240, 200, 150, 0.34) !important;
@@ -207,15 +178,6 @@
 
 .pm-shell:not(.pm-theme-light) .pm-cart-sheet__remove {
   color: #f0c896 !important;
-}
-
-.pm-shell:not(.pm-theme-light) .pm-detail-sheet__radio {
-  border-color: #f0c896 !important;
-}
-
-.pm-shell:not(.pm-theme-light) .pm-detail-sheet__radio.is-on::after,
-.pm-shell:not(.pm-theme-light) .pm-detail-sheet__switch::after {
-  background: #f0c896 !important;
 }
 
 .pm-shell:not(.pm-theme-light) .pm-premium-header__location-menu,

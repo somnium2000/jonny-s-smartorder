@@ -107,7 +107,10 @@ const MenuProductCard = ({
           <button
             type="button"
             className="pm-menu-product-card__add"
-            onClick={() => onAdd?.(product)}
+            onClick={(event) => {
+              if (isConfigurable) event.currentTarget.focus({ preventScroll: true });
+              onAdd?.(product);
+            }}
             disabled={!canAddToCart}
           >
             {!isSoldOut ? <i className="bi bi-plus-lg" aria-hidden="true" /> : null}
