@@ -59,6 +59,24 @@ const customizableItem = {
     ]
   }]
 };
+const longCartItems = [
+  customizableItem,
+  ...Array.from({ length: 11 }, (_, index) => ({
+    ...items[2],
+    id_detalle_menu: 400 + index,
+    id_item_base: 400 + index,
+    nombre: 'Producto de prueba ' + (index + 1)
+  }))
+];
+const cartCustomer = {
+  id_usuario: 301,
+  id_cliente: 302,
+  tipo_usuario: 'CLIENTE',
+  sid: 'sesion-sintetica-carrito',
+  nombre_completo: 'Cliente Sintético',
+  telefono_cliente: '12345678',
+  correo_cliente: 'cliente@prueba.invalid'
+};
 const heroTitles = [
   'alitas-de-pollo-bbq',
   'alitas-de-pollo-bbq-1024x683',
@@ -141,7 +159,7 @@ test('Navegación pública y carrusel', { timeout: 240_000 }, async (t) => {
   assert.deepEqual(slides.map((slide) => slide.title), heroTitles);
   const logo = await readFile(new URL('../../../assets/images/logo-sin-fondo.png', import.meta.url));
 
-  const open = async (browser, theme, catalogItems = items) => {
+  const open = async (browser, theme, catalogItems = items, customer = null) => {
     const context = await browser.newContext({
       viewport: layout(390, 'vertical'), reducedMotion: 'reduce', serviceWorkers: 'block'
     });
@@ -159,6 +177,12 @@ test('Navegación pública y carrusel', { timeout: 240_000 }, async (t) => {
       if (url.origin !== origin) {
         const font = ['fonts.googleapis.com', 'fonts.gstatic.com'].includes(url.hostname);
         return evidence && font ? route.continue() : route.abort();
+      }
+      if (customer && url.pathname === '/__cart-test-session') {
+        return route.fulfill({ contentType: 'text/html', body: '<title>Sesión de prueba</title>' });
+      }
+      if (customer && url.pathname === '/me') {
+        return route.fulfill({ json: { usuario: customer, csrfToken: 'csrf-sintetico-carrito' } });
       }
       if (url.pathname === '/api/public-menu/sucursales') {
         return route.fulfill({ json: { ok: true, data: branches } });
@@ -192,6 +216,14 @@ test('Navegación pública y carrusel', { timeout: 240_000 }, async (t) => {
 
     const page = await context.newPage();
     page.on('pageerror', (error) => browserErrors.push(error.message));
+    if (customer) {
+      await page.goto(origin + '/__cart-test-session');
+      await page.evaluate(async () => {
+        const { bootstrapClientStorage } = await import('/src/utils/appBoot.js');
+        bootstrapClientStorage();
+        localStorage.setItem('smartorder_auth_session_hint', '1');
+      });
+    }
     await page.goto(origin + '/menu-publico/menu');
     const entry = page.getByRole('dialog', { name: 'Seleccione la sucursal y modalidad' });
     await entry.getByRole('button', { name: /Jonny's # 1/ }).click();
@@ -215,6 +247,153 @@ test('Navegación pública y carrusel', { timeout: 240_000 }, async (t) => {
     const browser = await engine.launch(options);
     try {
       for (const theme of ['light', 'dark']) {
+        await t.test(browserName + ' ' + theme + ': carrito largo y acceso', async () => {
+          const { context, page, categories, menu, header, writes, browserErrors } = await open(browser, theme, longCartItems);
+          try {
+            await page.setViewportSize({ width: 1440, height: 900 });
+            await menu.click();
+            await categories.getByRole('button', { name: 'Alitas y Tenders', exact: true }).click();
+            const catalog = page.locator('.pm-menu-layout');
+            const findProduct = (name) => catalog.getByRole('article').filter({
+              has: page.getByRole('heading', { name, exact: true })
+            });
+            const addProduct = (name) => findProduct(name).getByRole('button', { name: 'Ordenar' }).click();
+            await addProduct('Tenders unidad');
+            const customization = page.getByRole('dialog', { name: 'Tenders unidad' });
+            await customization.getByRole('button', { name: /Extra Ranch/ }).click();
+            await customization.getByRole('button', { name: 'Aumentar cantidad' }).click();
+            await customization.getByRole('button', { name: 'Agregar salsa Búfalo' }).click();
+            await customization.getByRole('button', { name: 'Agregar salsa Chipotle con BBQ' }).click();
+            await customization.getByRole('textbox', { name: 'Nota para cocina' }).fill('Sin cebolla');
+            await customization.getByRole('button', { name: 'Agregar al carrito' }).click();
+            for (let index = 1; index <= 8; index += 1) await addProduct('Producto de prueba ' + index);
+            await catalog.getByRole('button', { name: 'Página siguiente' }).click();
+            for (let index = 9; index <= 11; index += 1) await addProduct('Producto de prueba ' + index);
+
+            const cartButton = header.getByRole('button', { name: 'Carrito', exact: true });
+            await cartButton.click();
+            const cart = page.getByRole('dialog', { name: 'Tu pedido' });
+            const title = cart.getByRole('heading', { name: 'Tu pedido' });
+            const close = cart.getByRole('button', { name: 'Cerrar carrito' });
+            const body = cart.getByRole('region', { name: 'Productos de tu pedido' });
+            const footer = cart.locator('.pm-cart-sheet__footer');
+            const total = footer.locator('strong');
+            const signIn = footer.getByRole('button', { name: 'Iniciar sesión para continuar' });
+            const lines = body.getByRole('listitem');
+            await expect(title).toBeFocused();
+            await expect(signIn).toBeEnabled();
+            await expect(cart).toHaveCSS('background-color', theme === 'light' ? 'rgb(255, 253, 249)' : 'rgb(32, 22, 15)');
+            await expect(signIn).toHaveCSS('color', theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(38, 20, 6)');
+            await page.keyboard.press('Shift+Tab');
+            await expect(signIn).toBeFocused();
+            await page.keyboard.press('Tab');
+            await expect(close).toBeFocused();
+            const focusEscaped = await page.locator('.pm-landing-nav button[aria-label="Carrito"]').evaluate((button) => {
+              button.focus();
+              return button.ownerDocument.activeElement === button;
+            });
+            assert.equal(focusEscaped, false);
+            await expect(lines).toHaveCount(12);
+            await expect(lines.first().getByText('Extras: Extra Ranch')).toBeVisible();
+            await expect(lines.first().getByText(/Salsas:.*Búfalo.*Chipotle con BBQ/)).toBeVisible();
+            await expect(lines.first().getByText('Nota: Sin cebolla')).toBeVisible();
+            await expect(lines.first().getByText(/56\.00/)).toBeVisible();
+            await expect(total).toContainText('276.00');
+            await lines.nth(1).getByRole('button', { name: '+', exact: true }).click();
+            await expect(total).toContainText('296.00');
+            await lines.nth(1).getByRole('button', { name: '-', exact: true }).click();
+            await expect(total).toContainText('276.00');
+            await lines.last().getByRole('button', { name: 'Quitar', exact: true }).click();
+            await expect(lines).toHaveCount(11);
+            await expect(total).toContainText('256.00');
+
+            for (const orientation of ['vertical', 'horizontal']) {
+              for (const width of widths) {
+                const viewport = layout(width, orientation);
+                await page.setViewportSize(viewport);
+                await body.evaluate((element) => { element.scrollTop = 0; });
+                const bounds = await inside(cart, viewport);
+                const cta = await inside(signIn, viewport);
+                await inside(close, viewport);
+                await inside(total, viewport);
+                assert.ok(Math.abs(bounds.x + bounds.width / 2 - viewport.width / 2) <= 1);
+                assert.ok(await signIn.evaluate((button) => {
+                  const { x, y, width, height } = button.getBoundingClientRect();
+                  return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+                }));
+                const scroll = await body.evaluate((element) => {
+                  const pageScroll = window.scrollY;
+                  element.scrollTop = element.scrollHeight;
+                  return {
+                    overflowing: element.scrollHeight > element.clientHeight,
+                    top: element.scrollTop,
+                    horizontal: element.scrollWidth > element.clientWidth,
+                    pageScrollUnchanged: pageScroll === window.scrollY
+                  };
+                });
+                assert.equal(scroll.horizontal, false, JSON.stringify(viewport));
+                assert.equal(scroll.pageScrollUnchanged, true);
+                if (scroll.overflowing) assert.ok(scroll.top > 0, JSON.stringify(viewport));
+                assert.deepEqual(await signIn.boundingBox(), cta);
+                if (evidence && [320, 390, 768, 1440].includes(width)) {
+                  if (orientation === 'vertical') await body.evaluate((element) => { element.scrollTop = 0; });
+                  await page.evaluate(() => document.fonts.ready);
+                  await page.screenshot({
+                    path: path.join(evidence, [browserName, theme, width, orientation, 'carrito'].join('-') + '.png')
+                  });
+                }
+              }
+            }
+
+            await page.setViewportSize(layout(390, 'vertical'));
+            await page.keyboard.press('Escape');
+            await expect(cart).toHaveCount(0);
+            await expect(cartButton).toBeFocused();
+            await cartButton.click();
+            await page.mouse.click(2, 2);
+            await expect(cart).toHaveCount(0);
+            await expect(cartButton).toBeFocused();
+            await page.reload();
+            await cartButton.click();
+            await expect(lines).toHaveCount(11);
+            await expect(total).toContainText('256.00');
+            const acknowledge = body.getByRole('button', { name: 'Continuar sin las notas omitidas' });
+            await expect(acknowledge).toBeVisible();
+            await expect(cart.getByRole('button', { name: 'Revisa las notas de cocina' })).toBeDisabled();
+            await acknowledge.click();
+            await signIn.click();
+            await expect(cart).toHaveCount(0);
+            await expect(page.getByRole('dialog', { name: 'Envíalo en pocos segundos...' })).toBeVisible();
+            assert.deepEqual(writes, []);
+            assert.deepEqual(browserErrors, []);
+          } finally {
+            await context.close();
+          }
+
+          const client = await open(browser, theme, [items[0]], cartCustomer);
+          try {
+            await client.menu.click();
+            await client.categories.getByRole('button', { name: 'Hamburguesas', exact: true }).click();
+            await client.page.locator('.pm-menu-product-card').getByRole('button', { name: 'Ordenar' }).click();
+            await client.header.getByRole('button', { name: 'Carrito', exact: true }).click();
+            const cart = client.page.getByRole('dialog', { name: 'Tu pedido' });
+            await expect(cart.getByRole('button', { name: 'Confirmar pedido' })).toBeEnabled();
+            await expect(cart.getByRole('button', { name: 'Iniciar sesión para continuar' })).toHaveCount(0);
+            await expect(client.page.locator('.pm-category-content')).toHaveCSS('isolation', 'isolate');
+            if (evidence) {
+              await expect(client.page.locator('.pm-category-switch-loader')).toHaveCount(0);
+              await client.page.evaluate(() => document.fonts.ready);
+              await client.page.screenshot({
+                path: path.join(evidence, [browserName, theme, 390, 'vertical', 'carrito-cliente'].join('-') + '.png')
+              });
+            }
+            assert.deepEqual(client.writes, []);
+            assert.deepEqual(client.browserErrors, []);
+          } finally {
+            await client.context.close();
+          }
+        });
+
         await t.test(browserName + ' ' + theme + ': personalización de producto', async () => {
           const product = { ...customizableItem, imagen_url: origin + '/lnd-audit-carousel/' + slides[0].file };
           const { context, page, categories, menu, header, writes, browserErrors } = await open(browser, theme, [product]);

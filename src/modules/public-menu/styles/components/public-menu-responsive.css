@@ -234,18 +234,6 @@
     min-height: 150px;
     height: 150px;
   }
-
-  .pm-cart-sheet__item {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.45rem;
-  }
-
-  .pm-cart-sheet__item-side {
-    width: 100%;
-    justify-items: start;
-    white-space: normal;
-  }
 }
 
 @media (max-width: 420px) {

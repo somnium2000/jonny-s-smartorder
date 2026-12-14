@@ -419,7 +419,9 @@ test('Carrito público en navegador con StrictMode y API simulada', { timeout: 2
       await page.getByRole('button', { name: 'Reintentar', exact: true }).click();
       const restored = await openCart(page);
       await expect(restored.getByText(DRINK, { exact: true })).toBeVisible();
-      await expect(restored.getByRole('button', { name: 'Confirmar pedido' })).toBeEnabled();
+      await expect(restored.getByRole('button', {
+        name: authenticated ? 'Confirmar pedido' : 'Iniciar sesión para continuar'
+      })).toBeEnabled();
       assert.deepEqual(await readDraft(page), before);
       assert.equal(api.creates.length, 0);
     });
@@ -784,7 +786,7 @@ test('Carrito público en navegador con StrictMode y API simulada', { timeout: 2
     await page.reload();
     const cart = await openCart(page);
     await expect(cart.getByText(SIMPLE)).toHaveCount(0);
-    await expect(cart.getByRole('button', { name: 'Confirmar pedido' })).toBeDisabled();
+    await expect(cart.getByRole('button', { name: 'Iniciar sesión para continuar' })).toBeDisabled();
   });
 
   await t.test('precios actualizados requieren revisión y los productos agotados se retiran', async (sub) => {

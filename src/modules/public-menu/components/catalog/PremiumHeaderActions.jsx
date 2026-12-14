@@ -111,7 +111,7 @@ const PremiumHeaderActions = ({
         <button
           type="button"
           className="pm-landing-nav__button"
-          onClick={() => runAction(onCartClick)}
+          onClick={(event) => runAction(() => onCartClick?.(event))}
           aria-describedby={cartCount > 0 ? 'pm-landing-cart-count' : undefined}
           aria-label="Carrito"
         >

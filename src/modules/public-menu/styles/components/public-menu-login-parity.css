@@ -22,7 +22,6 @@
 .pm-shell .pm-search-input,
 .pm-shell .pm-product-card,
 .pm-shell .pm-promo-card,
-.pm-shell .pm-cart-sheet,
 .pm-shell .pm-confirm-modal,
 .pm-shell .pm-option-card,
 .pm-shell .pm-branch-confirm-card {
@@ -66,7 +65,6 @@
 .pm-shell .pm-product-card__title,
 .pm-shell .pm-promo-card__title,
 .pm-shell .pm-product-carousel__title,
-.pm-shell .pm-cart-sheet__title,
 .pm-shell .pm-screen__title,
 .pm-shell .pm-option-card__title {
   color: #fdfaf5 !important;
@@ -75,8 +73,7 @@
 .pm-shell .pm-product-card__description,
 .pm-shell .pm-product-card__config-note,
 .pm-shell .pm-screen__subtitle,
-.pm-shell .pm-option-card__description,
-.pm-shell .pm-cart-sheet__branch {
+.pm-shell .pm-option-card__description {
   color: rgba(255, 255, 255, 0.62) !important;
 }
 
@@ -84,7 +81,6 @@
 .pm-shell .pm-promo-card__add,
 .pm-shell .pm-hero-section__cta,
 .pm-shell .pm-sticky-cart-bar__cta,
-.pm-shell .pm-cart-sheet__confirm,
 .pm-shell .pm-premium-context__change-btn,
 .pm-shell .pm-catalog-topnav__change {
   background: #9b4d1a !important;
@@ -144,7 +140,6 @@
 .pm-category-chips,
 .pm-search-input,
 .pm-sticky-cart-bar,
-.pm-cart-sheet,
 .pm-confirm-modal,
 .pm-toast,
 .pm-shell .pm-catalog-header,
@@ -175,7 +170,6 @@
 .pm-screen__title,
 .pm-option-card__title,
 .pm-branch-confirm-card__title,
-.pm-cart-sheet__title,
 .pm-confirm-modal__title {
   color: var(--pm-login-cream) !important;
 }
@@ -281,10 +275,6 @@
 .pm-screen__subtitle,
 .pm-option-card__description,
 .pm-option-card__meta,
-.pm-cart-sheet__branch,
-.pm-cart-sheet__empty,
-.pm-cart-sheet__item-main small,
-.pm-cart-sheet__line-meta,
 .pm-confirm-modal__message,
 .pm-shell .pm-product-card__description,
 .pm-shell .pm-product-card__config-note {
@@ -323,7 +313,6 @@
 .pm-product-card__badge--rating,
 .pm-product-card__badge--time,
 .pm-product-card__qty,
-.pm-cart-sheet__item,
 .pm-order-type-payment__option,
 .pm-branch-order-selector,
 .pm-branch-confirm-card__order {
@@ -333,10 +322,7 @@
 }
 
 .pm-product-card__qty-btn,
-.pm-product-card__qty-count,
-.pm-cart-sheet__total-row,
-.pm-cart-sheet__item-main strong,
-.pm-cart-sheet__item-side {
+.pm-product-card__qty-count {
   color: var(--pm-login-cream) !important;
 }
 
@@ -346,7 +332,6 @@
 .pm-promo-banner__cta,
 .pm-hero-section__cta,
 .pm-sticky-cart-bar__cta,
-.pm-cart-sheet__confirm,
 .pm-catalog-topnav__change,
 .pm-premium-context__change-btn,
 .pm-shell .btn-primary {
@@ -363,7 +348,6 @@
 .pm-promo-banner__cta:hover,
 .pm-hero-section__cta:hover,
 .pm-sticky-cart-bar__cta:hover,
-.pm-cart-sheet__confirm:hover,
 .pm-catalog-topnav__change:hover,
 .pm-premium-context__change-btn:hover,
 .pm-shell .btn-primary:hover {
@@ -442,7 +426,6 @@
 .pm-shell .pm-product-card,
 .pm-shell .pm-branch-confirm-card,
 .pm-shell .pm-confirm-modal,
-.pm-shell .pm-cart-sheet,
 .pm-shell .pm-category-splash,
 .pm-shell .pm-sticky-state,
 .pm-shell .pm-empty-state,
@@ -471,9 +454,7 @@
 .pm-shell .pm-catalog-header__meta,
 .pm-shell .pm-catalog-header__availability,
 .pm-shell .pm-product-card__description,
-.pm-shell .pm-product-card__config-note,
-.pm-shell .pm-cart-sheet__branch,
-.pm-shell .pm-cart-sheet__empty {
+.pm-shell .pm-product-card__config-note {
   color: #675446 !important;
 }
 
@@ -485,28 +466,10 @@
 .pm-shell .pm-branch-confirm-card__order,
 .pm-shell .pm-branch-order-selector__btn,
 .pm-shell .pm-branch-confirm-card__order-btn,
-.pm-shell .pm-cart-sheet__item,
 .pm-shell .pm-product-card__qty {
   background: #fffaf4 !important;
   border-color: rgba(164, 122, 90, 0.28) !important;
   color: #2c221c !important;
-}
-
-.pm-shell .pm-cart-sheet__item-main strong,
-.pm-shell .pm-cart-sheet__item-side,
-.pm-shell .pm-cart-sheet__qty span {
-  color: #2c221c !important;
-}
-
-.pm-shell .pm-cart-sheet__item-main small,
-.pm-shell .pm-cart-sheet__line-meta {
-  color: #725b4b !important;
-}
-
-.pm-shell .pm-cart-sheet__qty button {
-  background: #fffaf4 !important;
-  border-color: rgba(255, 158, 44, 0.28) !important;
-  color: #ad571c !important;
 }
 
 /* Modo claro del menu publico: mantiene marca Jonny's con lectura mas limpia. */
@@ -520,7 +483,6 @@
 .pm-shell.pm-theme-light .pm-premium-header,
 .pm-shell.pm-theme-light .pm-premium-header__mobile-panel,
 .pm-shell.pm-theme-light .pm-product-card,
-.pm-shell.pm-theme-light .pm-cart-sheet,
 .pm-shell.pm-theme-light .pm-confirm-modal,
 .pm-shell.pm-theme-light .pm-branch-confirm-card,
 .pm-shell.pm-theme-light .pm-option-card {
@@ -549,7 +511,6 @@
 .pm-shell.pm-theme-light .pm-premium-header__icon-btn,
 .pm-shell.pm-theme-light .pm-premium-header__user-name,
 .pm-shell.pm-theme-light .pm-product-card__title,
-.pm-shell.pm-theme-light .pm-cart-sheet__title,
 .pm-shell.pm-theme-light .pm-screen__title,
 .pm-shell.pm-theme-light .pm-option-card__title {
   color: #2f2924 !important;
@@ -563,15 +524,13 @@
 }
 
 .pm-shell.pm-theme-light .pm-product-card__description,
-.pm-shell.pm-theme-light .pm-screen__subtitle,
-.pm-shell.pm-theme-light .pm-cart-sheet__branch {
+.pm-shell.pm-theme-light .pm-screen__subtitle {
   color: #6f7280 !important;
 }
 
 .pm-shell.pm-theme-light .pm-premium-header__icon-btn,
 .pm-shell.pm-theme-light .pm-premium-header__user-btn,
-.pm-shell.pm-theme-light .pm-product-card__qty,
-.pm-shell.pm-theme-light .pm-cart-sheet__item {
+.pm-shell.pm-theme-light .pm-product-card__qty {
   background: #fffaf4 !important;
   border-color: rgba(137, 94, 64, 0.2) !important;
   color: #2f2924 !important;
@@ -589,14 +548,8 @@
   line-height: 1;
 }
 
-.pm-shell.pm-theme-light .pm-cart-sheet__footer,
-.pm-shell.pm-theme-light .pm-cart-sheet__header {
-  border-color: rgba(112, 83, 63, 0.16) !important;
-}
-
 .pm-shell.pm-theme-light .pm-product-card__cta,
 .pm-shell.pm-theme-light .pm-product-card__cta--full,
-.pm-shell.pm-theme-light .pm-cart-sheet__confirm,
 .pm-shell.pm-theme-light .pm-sticky-cart-bar__cta {
   background: linear-gradient(135deg, #b86429, #9f4519) !important;
   color: #fffaf4 !important;
@@ -710,8 +663,7 @@
 
 /* CTA principal con identidad de marca y tono premium contenido. */
 .pm-shell .btn-primary,
-.pm-shell .pm-product-card__cta,
-.pm-shell .pm-cart-sheet__confirm {
+.pm-shell .pm-product-card__cta {
   background: linear-gradient(90deg, #8c4518 0%, #ad6331 100%) !important;
   border: 1px solid rgba(124, 70, 40, 0.28) !important;
   color: #fff6ec !important;
@@ -783,7 +735,6 @@
 .pm-shell .pm-search-input,
 .pm-shell .pm-product-card,
 .pm-shell .pm-promo-card,
-.pm-shell .pm-cart-sheet,
 .pm-shell .pm-confirm-modal,
 .pm-shell .pm-option-card,
 .pm-shell .pm-branch-confirm-card {
@@ -827,7 +778,6 @@
 .pm-shell .pm-product-card__title,
 .pm-shell .pm-promo-card__title,
 .pm-shell .pm-product-carousel__title,
-.pm-shell .pm-cart-sheet__title,
 .pm-shell .pm-screen__title,
 .pm-shell .pm-option-card__title {
   color: #fdfaf5 !important;
@@ -836,8 +786,7 @@
 .pm-shell .pm-product-card__description,
 .pm-shell .pm-product-card__config-note,
 .pm-shell .pm-screen__subtitle,
-.pm-shell .pm-option-card__description,
-.pm-shell .pm-cart-sheet__branch {
+.pm-shell .pm-option-card__description {
   color: rgba(255, 255, 255, 0.62) !important;
 }
 
@@ -845,7 +794,6 @@
 .pm-shell .pm-promo-card__add,
 .pm-shell .pm-hero-section__cta,
 .pm-shell .pm-sticky-cart-bar__cta,
-.pm-shell .pm-cart-sheet__confirm,
 .pm-shell .pm-premium-context__change-btn,
 .pm-shell .pm-catalog-topnav__change {
   background: #9b4d1a !important;

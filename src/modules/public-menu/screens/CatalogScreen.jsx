@@ -889,6 +889,11 @@ const CatalogScreen = () => {
     decreaseSimpleItem(product);
   };
 
+  const handleOpenCart = (event) => {
+    event.currentTarget.focus({ preventScroll: true });
+    setCartOpen(true);
+  };
+
   const handleScrollToCatalog = () => {
     catalogAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
@@ -1369,6 +1374,10 @@ const CatalogScreen = () => {
     );
   }
 
+  const showClosedHoursConfirmation = closedHoursConfirmOpen && !homeConfirmOpen && !showCloseAttemptConfirmation;
+  const cartCovered = entrySetupOpen || authRequired.open || orderContactContextOpen ||
+    homeConfirmOpen || showClosedHoursConfirmation || showCloseAttemptConfirmation || orderSuccess.open;
+
   return (
     <section
       className={`pm-screen pm-catalog-screen ${hasSelectedCategory ? 'pm-catalog-screen--browsing' : ''} ${totalItems > 0 ? 'pm-catalog-screen--with-cart' : ''} ${shouldUseFixedHeader ? 'pm-catalog-screen--header-fixed' : ''}`.trim()}
@@ -1392,7 +1401,7 @@ const CatalogScreen = () => {
         onHomeClick={handleHomeClick}
         onUserClick={() => navigate('/auth/login?from=public-menu&intent=login')}
         onLogout={handleLogout}
-        onCartClick={() => setCartOpen(true)}
+        onCartClick={handleOpenCart}
         cartCount={totalItems}
         greetingName={greetingName}
         theme={theme}
@@ -1522,12 +1531,14 @@ const CatalogScreen = () => {
         showEmpty={hasSelectedCategory}
         disabled={!hasSelectedCategory && totalItems <= 0}
         pulse={cartFabPulse}
-        onOpenCart={() => setCartOpen(true)}
+        onOpenCart={handleOpenCart}
       />
 
       <CartSheet
-        open={cartOpen || (confirmingOrder && confirmOriginRef.current === 'cart-sheet')}
+        open={!cartCovered && (cartOpen || (confirmingOrder && confirmOriginRef.current === 'cart-sheet'))}
         branchName={state.selectedBranch?.displayName || state.selectedBranch?.name}
+        orderTypeLabel={orderTypeLabel}
+        requiresSignIn={!user}
         items={cartItems}
         total={total}
         disabled={orderDisabled}
@@ -1734,7 +1745,7 @@ const CatalogScreen = () => {
       />
 
       <ConfirmModal
-        open={closedHoursConfirmOpen && !homeConfirmOpen && !showCloseAttemptConfirmation}
+        open={showClosedHoursConfirmation}
         title="RESTAURANTE CERRADO"
         message={`En este momento no estamos recibiendo pedidos. ${branchClosedReason}. Puedes seguir viendo el menu.`}
         cancelLabel={null}
